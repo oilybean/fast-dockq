@@ -1,4 +1,6 @@
-# ExactDockQ
+# Same results as DockQ v2, 241× faster
+
+On the eight-chain 1EXB example, the recorded end-to-end times were 5.31 s for DockQ 2.1.3 and 22 ms for ExactDockQ with eight threads. Across the 11 reference cases, winning mappings, interface order and integer counts matched, with absolute differences below 0.0001 for floating-point scores. [Benchmark results](BENCHMARKS.md)
 
 ExactDockQ finds the sequence-compatible chain mapping that maximizes **GlobalDockQ**, the mean DockQ score across native interfaces in a multimer. Its Rust command-line tool is `dockq-chainmap`. Use `--search bnb` for exact branch-and-bound search. The default search enumerates mappings exhaustively.
 
