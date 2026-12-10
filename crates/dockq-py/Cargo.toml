@@ -1,0 +1,13 @@
+[package]
+name = "dockq-py"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "dockq_chainmap"
+crate-type = ["cdylib"]
+
+[dependencies]
+dockq-core = { path = "../dockq-core" }
+pyo3 = { version = "0.23", features = ["extension-module"] }

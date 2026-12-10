@@ -1,0 +1,376 @@
+use dockq_core::batch::{score_one_vs_many as core_one_vs_many, score_pairs as core_pairs, BatchOutcome};
+use dockq_core::chainmap::{run_dockq, DockQConfig, DockQReport, ParsedMapping, SearchMode};
+use dockq_core::evaluate_files;
+use dockq_core::parser::{load_structure, ParseOptions};
+use dockq_core::scoring::InterfaceResult;
+use dockq_core::structure::Structure;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList};
+
+fn parse_search_mode(s: &str) -> PyResult<SearchMode> {
+    match s.to_ascii_lowercase().as_str() {
+        "exhaustive" => Ok(SearchMode::Exhaustive),
+        "bnb" | "branch_and_bound" | "branch-and-bound" => Ok(SearchMode::BranchAndBound),
+        other => Err(PyValueError::new_err(format!(
+            "Invalid search mode '{other}': expected 'exhaustive' or 'bnb'"
+        ))),
+    }
+}
+
+fn interface_to_pydict<'py>(py: Python<'py>, r: &InterfaceResult) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("DockQ", r.dockq)?;
+    d.set_item("LRMSD", r.lrmsd)?;
+    d.set_item("chain1", &r.model_chain1)?;
+    d.set_item("chain2", &r.model_chain2)?;
+    d.set_item("native_chain1", &r.native_chain1)?;
+    d.set_item("native_chain2", &r.native_chain2)?;
+    if let Some(ref het) = r.is_het {
+        d.set_item("is_het", het)?;
+    } else {
+        d.set_item("is_het", false)?;
+        d.set_item("F1", r.f1)?;
+        d.set_item("iRMSD", r.irmsd)?;
+        d.set_item("fnat", r.fnat)?;
+        d.set_item("nat_correct", r.nat_correct)?;
+        d.set_item("nat_total", r.nat_total)?;
+        d.set_item("fnonnat", r.fnonnat)?;
+        d.set_item("nonnat_count", r.nonnat_count)?;
+        d.set_item("model_total", r.model_total)?;
+        d.set_item("clashes", r.clashes)?;
+        d.set_item("len1", r.len1)?;
+        d.set_item("len2", r.len2)?;
+        d.set_item("class1", r.class1)?;
+        d.set_item("class2", r.class2)?;
+    }
+    Ok(d)
+}
+
+fn report_to_pydict<'py>(py: Python<'py>, report: &DockQReport) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("model", &report.model)?;
+    d.set_item("native", &report.native)?;
+    d.set_item("best_dockq", report.best_dockq)?;
+    d.set_item("GlobalDockQ", report.global_dockq)?;
+    d.set_item("GlobalDockQ_UB", report.global_dockq_ub)?;
+    d.set_item("exact", report.exact)?;
+    d.set_item("certified_capri_class", report.certified_capri_class)?;
+    d.set_item("best_mapping_str", &report.best_mapping_str)?;
+    d.set_item("num_combinations", report.num_combinations)?;
+
+    let mapping_dict = PyDict::new(py);
+    for (nat, mod_id) in &report.best_mapping {
+        mapping_dict.set_item(nat, mod_id)?;
+    }
+    d.set_item("best_mapping", mapping_dict)?;
+
+    let best_result = PyDict::new(py);
+    let ifaces_list = PyList::empty(py);
+    for r in &report.interfaces {
+        let rd = interface_to_pydict(py, r)?;
+        let key = format!("{}{}", r.native_chain1, r.native_chain2);
+        best_result.set_item(key, &rd)?;
+        ifaces_list.append(rd)?;
+    }
+    d.set_item("best_result", best_result)?;
+    d.set_item("interfaces", ifaces_list)?;
+    Ok(d)
+}
+
+fn outcome_to_pydict<'py>(py: Python<'py>, o: &BatchOutcome) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("model", &o.model)?;
+    d.set_item("native", &o.native)?;
+    d.set_item("ok", o.ok)?;
+    if let Some(ref rep) = o.report {
+        d.set_item("result", report_to_pydict(py, rep)?)?;
+    } else if let Some(ref err) = o.error {
+        d.set_item("error", err)?;
+    }
+    Ok(d)
+}
+
+#[pyclass(name = "Structure")]
+pub struct PyStructure {
+    inner: Structure,
+}
+
+#[pymethods]
+impl PyStructure {
+    #[getter]
+    fn path(&self) -> &str {
+        &self.inner.path
+    }
+
+    #[getter]
+    fn chain_ids(&self) -> Vec<String> {
+        self.inner.chain_ids()
+    }
+
+    fn __len__(&self) -> usize {
+        self.inner.chains.len()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "Structure(path='{}', chains={:?})",
+            self.inner.path,
+            self.inner.chain_ids()
+        )
+    }
+}
+
+/// Loads a PDB or mmCIF (plain or `.gz`) structure, mirroring `DockQ.DockQ.load_PDB`.
+#[pyfunction]
+#[allow(non_snake_case)]
+#[pyo3(signature = (path, chains=None, small_molecule=false, n_model=0))]
+fn load_PDB(
+    py: Python<'_>,
+    path: String,
+    chains: Option<Vec<String>>,
+    small_molecule: bool,
+    n_model: usize,
+) -> PyResult<PyStructure> {
+    let res = py.allow_threads(|| {
+        let opts = ParseOptions {
+            chains: chains.as_deref(),
+            parse_hetatms: small_molecule,
+            auth_chains: !small_molecule,
+            model_number: n_model,
+        };
+        load_structure(&path, &opts)
+    });
+    match res {
+        Ok(inner) => Ok(PyStructure { inner }),
+        Err(e) => Err(PyRuntimeError::new_err(e.to_string())),
+    }
+}
+
+/// Evaluates DockQ on pre-loaded structures with an explicit `chain_map` (`native -> model`),
+/// mirroring `DockQ.DockQ.run_on_all_native_interfaces`.
+#[pyfunction]
+#[pyo3(signature = (model, native, chain_map=None, no_align=false, capri_peptide=false, small_molecule=false))]
+fn run_on_all_native_interfaces<'py>(
+    py: Python<'py>,
+    model: &PyStructure,
+    native: &PyStructure,
+    chain_map: Option<&Bound<'py, PyDict>>,
+    no_align: bool,
+    capri_peptide: bool,
+    small_molecule: bool,
+) -> PyResult<(Bound<'py, PyDict>, f64)> {
+    let parsed_mapping = if let Some(cm) = chain_map {
+        let mut init = Vec::with_capacity(cm.len());
+        let mut mod_filter = Vec::with_capacity(cm.len());
+        let mut nat_filter = Vec::with_capacity(cm.len());
+        for (k, v) in cm.iter() {
+            let nat_id: String = k.extract()?;
+            let mod_id: String = v.extract()?;
+            nat_filter.push(nat_id.clone());
+            mod_filter.push(mod_id.clone());
+            init.push((nat_id, mod_id));
+        }
+        ParsedMapping {
+            initial_mapping: init,
+            model_chains_filter: Some(mod_filter),
+            native_chains_filter: Some(nat_filter),
+        }
+    } else {
+        ParsedMapping {
+            initial_mapping: Vec::new(),
+            model_chains_filter: None,
+            native_chains_filter: None,
+        }
+    };
+
+    let config = DockQConfig {
+        no_align,
+        capri_peptide,
+        small_molecule,
+        ..Default::default()
+    };
+
+    let report = py
+        .allow_threads(|| run_dockq(&model.inner, &native.inner, &parsed_mapping, &config))
+        .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+
+    let result_dict = PyDict::new(py);
+    for r in &report.interfaces {
+        let key = (r.native_chain1.clone(), r.native_chain2.clone());
+        result_dict.set_item(key, interface_to_pydict(py, r)?)?;
+    }
+    Ok((result_dict, report.best_dockq))
+}
+
+/// Evaluates a single `(model_path, native_path)` pair and returns a DockQ result dictionary.
+#[pyfunction]
+#[pyo3(signature = (
+    model_path,
+    native_path,
+    *,
+    mapping=None,
+    no_align=false,
+    capri_peptide=false,
+    small_molecule=false,
+    allowed_mismatches=0,
+    n_cpu=None,
+    search="exhaustive",
+    time_limit=None,
+    certify_capri=false,
+    float32_compat=false
+))]
+#[allow(clippy::too_many_arguments)]
+fn score<'py>(
+    py: Python<'py>,
+    model_path: String,
+    native_path: String,
+    mapping: Option<String>,
+    no_align: bool,
+    capri_peptide: bool,
+    small_molecule: bool,
+    allowed_mismatches: usize,
+    n_cpu: Option<usize>,
+    search: &str,
+    time_limit: Option<f64>,
+    certify_capri: bool,
+    float32_compat: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let config = DockQConfig {
+        no_align,
+        capri_peptide,
+        small_molecule,
+        allowed_mismatches,
+        mapping,
+        n_threads: n_cpu,
+        search: parse_search_mode(search)?,
+        time_limit_secs: time_limit,
+        certify_capri,
+        float32_compat,
+    };
+    let report = py
+        .allow_threads(|| evaluate_files(&model_path, &native_path, &config))
+        .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+    report_to_pydict(py, &report)
+}
+
+/// Evaluates many model files against a single native structure in parallel (native parsed once).
+#[pyfunction]
+#[pyo3(signature = (
+    native_path,
+    model_paths,
+    *,
+    mapping=None,
+    no_align=false,
+    capri_peptide=false,
+    small_molecule=false,
+    allowed_mismatches=0,
+    n_cpu=None,
+    search="exhaustive",
+    time_limit=None,
+    certify_capri=false,
+    float32_compat=false
+))]
+#[allow(clippy::too_many_arguments)]
+fn score_one_vs_many<'py>(
+    py: Python<'py>,
+    native_path: String,
+    model_paths: Vec<String>,
+    mapping: Option<String>,
+    no_align: bool,
+    capri_peptide: bool,
+    small_molecule: bool,
+    allowed_mismatches: usize,
+    n_cpu: Option<usize>,
+    search: &str,
+    time_limit: Option<f64>,
+    certify_capri: bool,
+    float32_compat: bool,
+) -> PyResult<Bound<'py, PyList>> {
+    let config = DockQConfig {
+        no_align,
+        capri_peptide,
+        small_molecule,
+        allowed_mismatches,
+        mapping,
+        n_threads: n_cpu,
+        search: parse_search_mode(search)?,
+        time_limit_secs: time_limit,
+        certify_capri,
+        float32_compat,
+    };
+    let outcomes = py
+        .allow_threads(|| core_one_vs_many(&native_path, &model_paths, &config))
+        .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+
+    let list = PyList::empty(py);
+    for o in &outcomes {
+        list.append(outcome_to_pydict(py, o)?)?;
+    }
+    Ok(list)
+}
+
+/// Evaluates arbitrary `(model_path, native_path)` pairs in parallel.
+#[pyfunction]
+#[pyo3(signature = (
+    pairs,
+    *,
+    mapping=None,
+    no_align=false,
+    capri_peptide=false,
+    small_molecule=false,
+    allowed_mismatches=0,
+    n_cpu=None,
+    search="exhaustive",
+    time_limit=None,
+    certify_capri=false,
+    float32_compat=false
+))]
+#[allow(clippy::too_many_arguments)]
+fn score_pairs<'py>(
+    py: Python<'py>,
+    pairs: Vec<(String, String)>,
+    mapping: Option<String>,
+    no_align: bool,
+    capri_peptide: bool,
+    small_molecule: bool,
+    allowed_mismatches: usize,
+    n_cpu: Option<usize>,
+    search: &str,
+    time_limit: Option<f64>,
+    certify_capri: bool,
+    float32_compat: bool,
+) -> PyResult<Bound<'py, PyList>> {
+    let config = DockQConfig {
+        no_align,
+        capri_peptide,
+        small_molecule,
+        allowed_mismatches,
+        mapping,
+        n_threads: n_cpu,
+        search: parse_search_mode(search)?,
+        time_limit_secs: time_limit,
+        certify_capri,
+        float32_compat,
+    };
+    let outcomes = py
+        .allow_threads(|| core_pairs(&pairs, &config))
+        .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+
+    let list = PyList::empty(py);
+    for o in &outcomes {
+        list.append(outcome_to_pydict(py, o)?)?;
+    }
+    Ok(list)
+}
+
+#[pymodule]
+fn dockq_chainmap(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<PyStructure>()?;
+    m.add_function(wrap_pyfunction!(load_PDB, m)?)?;
+    m.add_function(wrap_pyfunction!(run_on_all_native_interfaces, m)?)?;
+    m.add_function(wrap_pyfunction!(score, m)?)?;
+    m.add_function(wrap_pyfunction!(score_one_vs_many, m)?)?;
+    m.add_function(wrap_pyfunction!(score_pairs, m)?)?;
+    Ok(())
+}

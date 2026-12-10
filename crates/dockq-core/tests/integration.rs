@@ -1,0 +1,78 @@
+use std::path::PathBuf;
+
+use dockq_core::chainmap::DockQConfig;
+use dockq_core::evaluate_files;
+
+fn ref_example(name: &str) -> Option<PathBuf> {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let p = manifest_dir
+        .join("../../reference/DockQ/examples")
+        .join(name);
+    p.exists().then_some(p)
+}
+
+#[test]
+fn test_1a2k_matches_official() {
+    let (Some(model), Some(native)) = (
+        ref_example("1A2K_r_l_b.model.pdb"),
+        ref_example("1A2K_r_l_b.pdb"),
+    ) else {
+        return;
+    };
+    let report = evaluate_files(model, native, &DockQConfig::default()).unwrap();
+    assert_eq!(report.interfaces.len(), 3);
+    assert_eq!(report.best_mapping_str, "BAC:ABC");
+    assert!((report.global_dockq - 0.653).abs() < 0.001);
+}
+
+#[test]
+fn test_1exb_multimer_matches_official() {
+    let (Some(model), Some(native)) = (
+        ref_example("1EXB_r_l_b.model.pdb"),
+        ref_example("1EXB_r_l_b.pdb"),
+    ) else {
+        return;
+    };
+    let report = evaluate_files(model, native, &DockQConfig::default()).unwrap();
+    assert_eq!(report.interfaces.len(), 16);
+    assert_eq!(report.num_combinations, 576);
+    assert_eq!(report.best_mapping_str, "BACDFHEG:ABDCEGFH");
+    assert!((report.global_dockq - 0.852).abs() < 0.001);
+}
+
+#[test]
+fn test_6qwn_capri_peptide_mmcif_gz() {
+    let (Some(model), Some(native)) = (
+        ref_example("6qwn-assembly1.cif.gz"),
+        ref_example("6qwn-assembly2.cif.gz"),
+    ) else {
+        return;
+    };
+    let config = DockQConfig {
+        capri_peptide: true,
+        ..Default::default()
+    };
+    let report = evaluate_files(model, native, &config).unwrap();
+    assert_eq!(report.interfaces.len(), 1);
+    assert_eq!(report.best_mapping_str, "AF:BG");
+    assert!((report.global_dockq - 0.872).abs() < 0.001);
+}
+
+#[test]
+fn test_1hho_2hhb_small_molecule_hem_po4() {
+    let (Some(model), Some(native)) = (
+        ref_example("1HHO_hem.cif"),
+        ref_example("2HHB_hem.cif"),
+    ) else {
+        return;
+    };
+    let config = DockQConfig {
+        small_molecule: true,
+        mapping: Some(":ABEFG".to_string()),
+        ..Default::default()
+    };
+    let report = evaluate_files(model, native, &config).unwrap();
+    assert_eq!(report.interfaces.len(), 4);
+    assert_eq!(report.best_mapping_str, "ABDCF:ABEFG");
+    assert!((report.global_dockq - 0.659).abs() < 0.001);
+}

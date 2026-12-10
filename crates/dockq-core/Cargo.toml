@@ -1,0 +1,13 @@
+[package]
+name = "dockq-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flate2 = "1"
+nalgebra = "0.33"
+rayon = "1.10"
+rustc-hash = "2"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"

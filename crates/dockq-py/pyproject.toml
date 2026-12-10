@@ -1,0 +1,13 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "dockq-chainmap"
+version = "0.1.0"
+description = "Fast Rust + PyO3 implementation of DockQ v2 with multimer chain mapping, small-molecule support, and parallel batch scoring"
+requires-python = ">=3.9"
+
+[tool.maturin]
+module-name = "dockq_chainmap"
+features = ["pyo3/extension-module"]

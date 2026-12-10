@@ -1,0 +1,9 @@
+/target
+/.venv
+/reference
+Cargo.lock
+*.swp
+.DS_Store
+
+/crates/dockq-py/target/
+__pycache__/
