@@ -20,6 +20,12 @@ DockQ 2.1.3 uses a least-recently-used (LRU) cache on six functions, including c
 
 Both inputs have eight chains. The official 1EXB example has **576 candidate mappings** and 16 reference interfaces. The 10CZ benchmark model, made by perturbing the reference coordinates and relabelling the chains, has **40,320 candidate mappings** and 18 reference interfaces. All rows use the same experimental Rust release build based on `dfdd52f`. Even with all three optimizations disabled, the baseline computes each distinct interface score once for the search.
 
+**Effect of #3 with #1 and #2 enabled**
+
+![CLI time and peak RSS with #3 off and on. On 1EXB the medians changed from 32.48 to 32.42 ms and from 9.20 to 9.46 MiB. On 10CZ they fell from 37.83 to 24.08 ms and from 9.50 to 8.35 MiB.](docs/assets/exhaustive-search-optimization-3.png)
+
+Bars show the percentage change in the median of eight CLI runs, relative to #3 off. On 1EXB the 0.06 ms time difference was within run-to-run variation, and the peak RSS ranges overlapped. On 10CZ the median run took 13.75 ms less and used 1.15 MiB less peak memory.
+
 | Enabled optimizations | 1EXB time (ms) | 1EXB peak RSS (MiB) | 10CZ time (ms) | 10CZ peak RSS (MiB) |
 |---|---:|---:|---:|---:|
 | None (Rust baseline) | 53.45 | 9.23 | 110.04 | 9.29 |
@@ -33,7 +39,7 @@ Both inputs have eight chains. The official 1EXB example has **576 candidate map
 
 Each value is the median of eight fresh CLI runs after one warm-up per configuration. The runs used default 64-bit scoring and exhaustive search on eight pinned physical cores of an Intel Xeon Silver 4310. Run order varied across rounds. Elapsed time includes CLI startup, loading and parsing both structures from a warm OS file cache, scoring, writing JSON and process exit. Peak RSS is the maximum resident memory of the whole Rust process during each run.
 
-With #1 and #2 enabled, adding #3 changed the median time on 1EXB by only 0.06 ms, within the run-to-run variation. On 10CZ the same change reduced elapsed time by **36.4%** and peak RSS by **12.1%**. All 128 runs selected the same mapping as official DockQ for their input. The largest absolute GlobalDockQ differences were `6.94e-8` on 1EXB and `4.11e-9` on 10CZ.
+All 128 runs selected the same mapping as official DockQ for their input. The largest absolute GlobalDockQ differences were `6.94e-8` on 1EXB and `4.11e-9` on 10CZ.
 
 ### Memory use when scoring from Python
 
