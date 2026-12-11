@@ -1,8 +1,17 @@
-# fast-dockq: Fast scoring that matches DockQ v2 on all 11 reference cases
+# fast-dockq: Faster DockQ v2 scoring
 
-Winning chain mappings, interface order, and integer counts matched exactly. Floating-point metrics agreed to within 0.0001.
+Scores matched DockQ v2 within 0.0001 across 11 reference cases. Winning chain mappings, interface order, and integer counts matched exactly.
 
-On the eight-chain 1EXB benchmark, end-to-end scoring took **22 ms** with fast-dockq and **5.31 s** with DockQ 2.1.3 (241× speedup). A repeat on the same input measured 160.2×. [Benchmark results](BENCHMARKS.md)
+Score a predicted complex against its experimental structure:
+
+```python
+import fast_dockq
+
+result = fast_dockq.score("model.pdb", "native.pdb")
+print(result["GlobalDockQ"])
+```
+
+In a single-core Python benchmark, fast-dockq scored 10 docking models **25.8× faster** than DockQ 2.1.3 and returned the same ranking. [Benchmark figure and timings](BENCHMARKS.md#scoring-10-protein-docking-models)
 
 Run the official DockQ 2.1.3 Python example for 1A2K by changing **just the import line**. [Original example](https://github.com/wallnerlab/DockQ/blob/75db7ab4f6b824c70d120c5f620582e164ed5479/README.md#L213-L226)
 
