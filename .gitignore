@@ -7,3 +7,6 @@ Cargo.lock
 
 /crates/dockq-py/target/
 __pycache__/
+
+/crates/dockq-py/python/dockq_chainmap/_core*.so
+/crates/dockq-py/python/dockq_chainmap/_core*.pyd
