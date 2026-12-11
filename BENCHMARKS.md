@@ -1,6 +1,15 @@
 # Benchmarks and score agreement
 
-The comparisons below cover elapsed time and agreement with a reference implementation. For score comparisons, the error is the absolute difference between unrounded values. Each speedup applies to the workload, CPU allocation and timing method in its row.
+With default 64-bit backbone superposition, fast-dockq scored **10 docking poses 23.15× faster** than DockQ 2.1.3 on eight cores. On a separate set of **1,090 CASP16 models**, it chose the same chain mapping every time. The largest absolute GlobalDockQ difference was **1.88 × 10⁻⁶**. [CASP16 score agreement](#agreement-across-1090-models)
+
+**Speedup over DockQ 2.1.3 by workload**
+
+![Speedup using default precision. Python batch on eight cores: 1ATN, 23.15×. CLI with up to eight cores: 1JMQ, 106.8×; 6QWN, 54.2×; 1EXB, 160.2×. Single-core CASP16 CLI: H1217, 54.7×; H1220, 39.0×.](docs/assets/dockq-speedup-by-workload.png)
+
+Each bar compares both tools on the same input. The Python batch timing starts after imports. CLI timings include startup, and the 1EXB bar uses the eight-thread rerun.
+
+<details>
+<summary>Results by workload, including the OpenStructure comparison</summary>
 
 | Workload | Reference | Result | What was checked |
 |---|---|---|---|
@@ -11,11 +20,13 @@ The comparisons below cover elapsed time and agreement with a reference implemen
 | [Eight-chain mapping search, 1EXB](#recorded-full-cli-timing-on-1exb) | DockQ 2.1.3 CLI | 160.2× on the eight-thread rerun | Same winning mapping over 576 candidates |
 | [Large homomer predictions](#large-homomers-and-openstructure) | OpenStructure 2.12.0 DockQ pipeline | 53.5× median paired time ratio, 1 core | 18/21 optima proved and 21/21 score bands certified by the study build |
 
+</details>
+
 ## Scoring 10 protein docking models
 
 On eight CPU cores, fast-dockq scored ten models in **16.5 ms** versus **382.1 ms** for DockQ 2.1.3. Both tools ranked all ten models in the same order. The **23.15×** speedup is the ratio of the unrounded median batch times.
 
-| How the ten models were scored | DockQ 2.1.3 | fast-dockq | Speedup |
+| How the ten models were scored | DockQ 2.1.3 | fast-dockq (64-bit default) | Speedup |
 |---|---:|---:|---:|
 | 8 cores, models processed in parallel | 382.1 ms | 16.5 ms | **23.15×** |
 | 1 core, identical Python calls in sequence | 1,069.4 ms | 41.5 ms | 25.8× |
@@ -120,12 +131,16 @@ done
 
 Both CLIs used `--capri_peptide --short --n_cpu 8` on the Xeon Silver 4310. Each time is the median of five fresh CLI invocations after one warm-up, with alternating tool order on 2026-12-11. The timings include startup, file parsing and scoring. Eight is the CLI worker limit. A single mapping candidate can use fewer workers.
 
-| Pair scored | DockQ 2.1.3 | fast-dockq | Speedup | Winning mapping (both) | DockQ (rounded) | Absolute difference |
-|---|---:|---:|---:|---|---:|---:|
-| 1JMQ, NMR conformer 2 against conformer 1 (10-residue peptide) | 317.81 ms | 2.98 ms | 106.8× | `AP:AP` | 0.853 | `8.36e-10` |
-| 6QWN, official assembly 1 against assembly 2 (47-residue ligand) | 757.61 ms | 13.98 ms | 54.2× | `AF:BG` | 0.872 | `1.46e-8` |
+| Peptide scoring | 1JMQ · 10 residues | 6QWN · 47 residues |
+|---|---:|---:|
+| DockQ 2.1.3 time | 317.81 ms | 757.61 ms |
+| fast-dockq time | 2.98 ms | 13.98 ms |
+| Speedup | 106.8× | 54.2× |
+| Winning mapping (both tools) | `AP:AP` | `AF:BG` |
+| DockQ score (rounded) | 0.853 | 0.872 |
+| Absolute score difference | `8.36e-10` | `1.46e-8` |
 
-1JMQ measures scoring two experimental conformers. The 6QWN files are distributed with DockQ and are included in the reference verification below. [1JMQ NMR ensemble](https://www.rcsb.org/structure/1JMQ) · [DockQ example inputs](https://github.com/wallnerlab/DockQ/tree/75db7ab4f6b824c70d120c5f620582e164ed5479/examples)
+For 1JMQ we scored NMR conformer 2 against conformer 1. For 6QWN we scored assembly 1 against assembly 2 using the files distributed with DockQ. [1JMQ NMR ensemble](https://www.rcsb.org/structure/1JMQ) · [DockQ example inputs](https://github.com/wallnerlab/DockQ/tree/75db7ab4f6b824c70d120c5f620582e164ed5479/examples)
 
 ## CASP16 submissions
 
@@ -133,10 +148,15 @@ Both CLIs used `--capri_peptide --short --n_cpu 8` on the Xeon Silver 4310. Each
 
 The historical study timed three commands on the same rank-one submissions. Each command ran once per model, on the same pinned core with `--n_cpu 1 --short --json`. The two Rust commands used `--search exhaustive` and `--search bnb`. The branch-and-bound command also set a five-second internal limit and returned an exact result on every timed input. The order cycled through the six possible permutations. The table gives median end-to-end seconds across models. The speedup divides the unrounded DockQ median by the unrounded branch-and-bound median.
 
-| Target | Timed / screened | DockQ 2.1.3 | Rust exhaustive | Rust branch-and-bound | Speedup | Same mapping (all three) | Max GlobalDockQ difference vs DockQ |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| H1217 | 54/67 | 9.024 s | 0.165 s | 0.165 s | 54.7× | 54/54 | `7.66e-7` |
-| H1220 | 71/71 | 2.949 s | 0.076 s | 0.076 s | 39.0× | 71/71 | `1.44e-6` |
+| Single-core CLI comparison | H1217 | H1220 |
+|---|---:|---:|
+| Models timed / screened | 54/67 | 71/71 |
+| DockQ 2.1.3 median time | 9.024 s | 2.949 s |
+| Rust exhaustive median time | 0.165 s | 0.076 s |
+| Rust branch-and-bound median time | 0.165 s | 0.076 s |
+| Speedup (DockQ / branch-and-bound) | 54.7× | 39.0× |
+| Same mapping across all three commands | 54/54 | 71/71 |
+| Max absolute GlobalDockQ difference vs DockQ | `7.66e-7` | `1.44e-6` |
 
 Eligibility required an exact result in a preliminary five-second screening run. The H1217 timing therefore covers 54 submissions. The maximum difference includes both Rust search modes. These are recorded study-build timings.
 
@@ -144,10 +164,13 @@ Eligibility required an exact result in a preliminary five-second screening run.
 
 On 2026-12-11 we rescored all 1,090 models from nine targets with the corrected release CLI and compared them with archived official DockQ 2.1.3 CLI results. Both tools chose their mappings automatically. fast-dockq used default precision with `--search bnb --n_cpu 1` and no search budget. Both tools used `--allowed_mismatches 5` for H1267 and T1270o and zero for the other targets.
 
-| Public build vs DockQ 2.1.3 | Same mapping | Same interface order | GlobalDockQ difference < `1e-4` | Median absolute difference | Maximum |
-|---|---:|---:|---:|---:|---:|
-| With the empty-interface correction | 1,090/1,090 | 1,090/1,090 | **1,090/1,090** | `2.38e-08` | `1.88e-06` |
-| Before the correction (`4baf1b9`) | 1,090/1,090 | 1,090/1,090 | 1,089/1,090 | `2.40e-8` | 0.118675 |
+| Agreement with DockQ 2.1.3 | Corrected build | Before fix (`4baf1b9`) |
+|---|---:|---:|
+| Same winning mapping | 1,090/1,090 | 1,090/1,090 |
+| Same interface order | 1,090/1,090 | 1,090/1,090 |
+| Absolute GlobalDockQ difference below `1e-4` | **1,090/1,090** | 1,089/1,090 |
+| Median absolute GlobalDockQ difference | `2.38e-08` | `2.40e-8` |
+| Maximum absolute GlobalDockQ difference | `1.88e-06` | 0.118675 |
 
 **H1236TS059_4** was the one model that previously exceeded the tolerance. When a chain has no aligned residues in the interface selection, DockQ uses all its aligned backbone atoms for interface RMSD. With that correction, fast-dockq returned **0.0160617101** versus **0.0160617060** from DockQ (previously 0.134736 from fast-dockq). Both tools chose `ACEFGBHID:ABCDEFGHI`. The corrected release reproduced the archived study-build GlobalDockQ values for all 1,090 models. Across the full set, all 1,090 scores fell in the same bands at the GlobalDockQ thresholds 0.23, 0.49 and 0.80.
 
@@ -160,8 +183,8 @@ The three-decimal CLI text comparison against the upstream fixtures differs on o
 <details>
 <summary>Results for each reference case</summary>
 
-| Case | Winning Mapping | Interfaces | Max Float Diff |
-|---|---|---:|---: |
+| Reference case | Winning mapping | Interfaces | Max absolute difference across metrics |
+|---|---|---:|---:|
 | `1A2K` default | `BAC:ABC` | 3 | `4.44e-05` |
 | `1A2K --no_align` | `BAC:ABC` | 3 | `4.44e-05` |
 | `dimer_dimer` | `ABLH:ABLH` | 4 | `2.42e-06` |
@@ -187,6 +210,15 @@ fast-dockq uses double precision for backbone superposition by default. The opti
 
 Both modes ran on CPUs 0–7 of the same Xeon Silver 4310. Times are medians of 12 timed runs per mode after one warm-up each, alternating execution order. On 1ATN we timed `score_one_vs_many(..., mapping="AB:AB", n_cpu=8)` after import, toggling `float32_compat`. On 1EXB we timed the full `fast-dockq` process with `--short --n_cpu 8`, toggling `--float32-compat`. Median times differed by less than 0.5 ms on each workload.
 
+**Score differences across 1,090 CASP16 models**
+
+![Cumulative percentage of CASP16 models within each GlobalDockQ error. Median error is smaller in float32 mode, while the largest error is smaller in default mode. All models pass the 0.0001 tolerance in both modes.](docs/assets/casp16-score-agreement.png)
+
+At any point on a curve, the height gives the percentage of models within that score difference. At 50%, the float32 median error is smaller. At 100%, the default mode has the smaller maximum error. Both curves reach 100% before the test tolerance of `1e-4`.
+
+<details>
+<summary>Exact differences, chain mappings and CLI text matches</summary>
+
 | Agreement with DockQ 2.1.3 | Default (64-bit) | Float32 compatibility |
 |---|---:|---:|
 | Same winning chain mapping, CASP16 | 1,090/1,090 | 1,088/1,090 |
@@ -194,6 +226,8 @@ Both modes ran on CPUs 0–7 of the same Xeon Silver 4310. Times are medians of 
 | Median absolute GlobalDockQ difference, CASP16 | `2.38e-08` | `1.35e-08` |
 | Maximum absolute GlobalDockQ difference, CASP16 | `1.88e-06` | `2.39e-05` |
 | Matching CLI text, 11 official examples | 8/11 | 11/11 |
+
+</details>
 
 Both modes used the same nine-target CASP16 inputs, automatic mapping and single-threaded search described above. Float32 selected different mappings on `T1239v1TS272_3o` and `T1239v1TS272_4o`. Both modes matched the official score band on all 1,090 models. For the 1EXB FH:EG interface, the unrounded ligand RMSD was 0.000497885 Å in DockQ, 0.000502755 Å in default mode and 0.000499293 Å in compatibility mode. The three-decimal outputs were 0.000, 0.001 and 0.000 Å, respectively. [CLI text checks](scripts/verify_parity.sh)
 
