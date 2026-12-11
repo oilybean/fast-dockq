@@ -65,6 +65,8 @@ On 2026-12-12 we measured all three CLIs on the six official inputs and on the t
 
 The six official inputs have at most 576 candidate mappings. DockQ 2.1.3 enumerates every candidate, so it needed 71.8 s on 10CZ and was still searching T1219v1 when stopped at 60 s. The six-input rows and the two larger rows come from separate sessions on the same day.
 
+QS-based mapping is used in practice because DockQ's own search does not finish on large complexes, not because a two-second evaluation is too slow. The argument here is therefore not that fast-dockq is 200× faster than OpenStructure. It is that finding the DockQ-optimal mapping no longer takes long, so there is no reason to substitute a QS mapping for it. The [CASP16 comparison](#dockq-scores-with-qs-based-mapping) measures the cost of that substitution: 120 of 1,090 models lost at least 0.01 GlobalDockQ, 19 changed quality band, and one of nine targets had a different top-ranked model.
+
 For 10CZ and T1219v1 we passed each QS assignment to fast-dockq as a fixed `--mapping`, so both assignments were scored by the same DockQ scorer over the same native interfaces.
 
 | Input | Native interfaces | QS assignment (model:native) | GlobalDockQ with QS assignment | GlobalDockQ at BnB optimum | Loss |
@@ -72,7 +74,7 @@ For 10CZ and T1219v1 we passed each QS assignment to fast-dockq as a fixed `--ma
 | 10CZ | 18 | `EBHCGAFD:ABCDEFGH` | 0.5873856053 | 0.5873856053 | 0 |
 | T1219v1 | 21 | `GDCBFEAJHI:ABCDEFGHIJ` | 0.5919642373 | 0.5919642373 | 0 |
 
-On both inputs the QS assignment was the DockQ-optimal assignment, so OpenStructure and fast-dockq differ here in time and not in score. OpenStructure's own average DockQ, 0.588 and 0.592, agrees to three decimals. These are two models. The [CASP16 comparison](#dockq-scores-with-qs-based-mapping) measures how often the QS assignment loses DockQ.
+On both inputs the QS assignment was the DockQ-optimal assignment, so OpenStructure and fast-dockq differ here in time and not in score. OpenStructure's own average DockQ, 0.588 and 0.592, agrees to three decimals. These are two models, and the CASP16 comparison shows that the assignments do not always coincide.
 
 <details>
 <summary>Measurement conditions, verification, and commands</summary>
