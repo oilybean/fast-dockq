@@ -4,6 +4,23 @@
 
 fast-dockq implements DockQ v2 parsing, interface scoring and chain mapping in Rust. The CLI and Python bindings call the same scoring code.
 
+### Same-input comparison on one core
+
+The official three-chain 1A2K example has two eligible mappings. We ran DockQ 2.1.3, an experimental Rust port of its scoring workflow, and the released fast-dockq on the same model and reference. Within each row all three implementations performed the same requested task.
+
+| 1A2K workload | Official DockQ 2.1.3 | Rust reference-path port | Released fast-dockq |
+|---|---:|---:|---:|
+| Score `BAC:ABC` with both structures loaded | 38.45 ms | 11.12 ms | 1.04 ms |
+| Fresh CLI, automatic exhaustive mapping | 528.55 ms | 28.86 ms | 7.22 ms |
+
+Fixed-map timing starts after imports, structure loading and mapping setup, with empty scoring caches, and ends when the interface results are returned. DockQ and released fast-dockq use the same Python API call. The experimental port times its native scoring entry point. Full CLI timing covers process startup, parsing, any worker setup, evaluation of both mappings, short text and JSON output, and exit.
+
+Each cell is the median of 18 timed runs after one warm-up. All six tool orders occurred three times per workload. Every run started a fresh process pinned to the same Intel Xeon Silver 4310 core with a warm filesystem cache and single-threaded numerical libraries. All 108 runs matched the reference mapping `BAC:ABC`, interface order and integer counts. GlobalDockQ and the six per-interface floating-point metrics agreed within `1e-4`.
+
+The experimental port follows the reference mapping order and dense residue-distance calculation, with six independent 128-entry LRU caches. A separate audit matched the reference cache-hit and miss sequence and residue-selection order for this fixture, which fits in those caches. DockQ uses Python 3.12, compiled Cython kernels, Biopython and NumPy. The port uses a native parser and nalgebra. The released tool uses its default scoring precision and optimizations. These ratios include differences in numerical libraries, parser and interface overhead. The eight-core 1ATN batch below measures a separate workload. [Official scoring implementation](https://github.com/wallnerlab/DockQ/blob/75db7ab4f6b824c70d120c5f620582e164ed5479/src/DockQ/DockQ.py) · [Rust primitives used by the experimental port](https://github.com/aarteixeira/dockq-rs/tree/5b31c1160b92e1c451c2be1c2b79759168f29868/dockq-core/src)
+
+## Batch scoring and memory use in the released implementation
+
 ### Scoring a batch of models
 
 A single call to `score_one_vs_many` loads the reference structure once. Rust worker threads share that structure and independently load and score each model. On the ten 1ATN poses with fixed chain assignments, fast-dockq took 16.5 ms on eight cores. DockQ 2.1.3 took 382.1 ms using eight Python workers and also loaded the reference once. The measured **23.15×** speedup covers the full batch, including worker setup, parsing and scoring. [Batch timing and method](BENCHMARKS.md#scoring-10-protein-docking-models)
@@ -96,6 +113,17 @@ The 10CZ model has 40,320 possible mappings. For a larger search we used CASP16 
 In a separate 32-pair comparison on each input, basic branch and bound found the same optimal mapping on both 10CZ and T1219v1, and the default solver’s additional pruning did not reduce median search time on either.
 
 Both cases used the same default-precision release binary, eight pinned physical cores on an Intel Xeon Silver 4310 and a warm file cache. Each row reports medians from 100 pairs of fresh processes after four warm-ups per condition, with solver order alternating. Full CLI time includes startup, reading both structures, scoring and writing JSON, with profiling off. Separate runs with `DOCKQ_PROFILE=1` measured flat score-table setup and solving after interface scoring. Speedup is the ratio of the unrounded medians.
+
+### When do the additional bounds pay off?
+
+We selected the strongly perturbed 14-chain 13KK benchmark model because the basic solver was slow in an earlier single-core study. It has 28 native interfaces and 87,178,291,200 candidate chain mappings. On the same eight Xeon cores, both unrestricted BnB configurations proved the same optimum (GlobalDockQ 0.0889928648) and chose the same mapping. Official DockQ agreed within `2.55e-8` when scoring that fixed mapping.
+
+| Median elapsed time | Basic BnB (level 0) | Default BnB (level 4) | Speedup |
+|---|---:|---:|---:|
+| Full CLI | 3,553.74 ms | 48.16 ms | **73.8×** |
+| Mapping search | 3,528.58 ms | 35.79 ms | **98.6×** |
+
+We used the same timing boundaries as above, with one warm-up and eight alternating pairs per timing row. The default solver was faster in all eight pairs for both measurements. Median tree visits fell from about 146.4 million nodes to 5,523. This comparison includes all refinements enabled in the default solver.
 
 With no early stopping, `--search bnb` returns a proven optimum. With a search budget such as `--time_limit 5`, check `exact` in the JSON output. If it is false, the optimum lies between `GlobalDockQ` (the score of the best mapping found) and `GlobalDockQ_UB`. With `--certify_capri`, the solver can stop once both bounds fall in the same GlobalDockQ quality band, even while the exact score is still unresolved. [CLI search options](README.md#search-options)
 
