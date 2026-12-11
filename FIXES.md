@@ -4,9 +4,50 @@
 
 fast-dockq implements DockQ v2 parsing, interface scoring and chain mapping in Rust. The CLI and Python bindings call the same scoring code.
 
-**Scoring a batch of models.** A single call to `score_one_vs_many` loads the reference structure once. Rust worker threads share that structure and independently load and score each model. On the ten 1ATN poses with fixed chain assignments, fast-dockq took 16.5 ms on eight cores. DockQ 2.1.3 took 382.1 ms using eight Python workers and also loaded the reference once. The measured **23.15×** speedup covers the full batch, including worker setup, parsing and scoring. [Batch timing and method](BENCHMARKS.md#scoring-10-protein-docking-models)
+### Scoring a batch of models
 
-**Searching for a chain mapping.** Many candidate mappings assign the same two model chains to the same reference interface. fast-dockq caches chain alignments and contacts, computes each distinct interface score once, then looks up those scores when evaluating a mapping. On 1EXB, the exhaustive search evaluated all **576 candidate mappings** across **16 interfaces** using **224 distinct interface calculations**. [1EXB benchmark](BENCHMARKS.md#recorded-full-cli-timing-on-1exb)
+A single call to `score_one_vs_many` loads the reference structure once. Rust worker threads share that structure and independently load and score each model. On the ten 1ATN poses with fixed chain assignments, fast-dockq took 16.5 ms on eight cores. DockQ 2.1.3 took 382.1 ms using eight Python workers and also loaded the reference once. The measured **23.15×** speedup covers the full batch, including worker setup, parsing and scoring. [Batch timing and method](BENCHMARKS.md#scoring-10-protein-docking-models)
+
+### Searching for a chain mapping
+
+1. **Reuse alignments and model contacts.** Prepare the aligned backbone coordinates and receptor superposition once for each required model–reference chain pairing. Reuse the contact and clash pairs for each model chain pair across interface calculations.
+2. **Filter reference interfaces before scoring.** Compute contacts once for each reference chain pair. Skip pairs with no native contacts before scheduling interface calculations. On 1EXB this reduced the number of distinct interface queries from 400 to 224.
+3. **Enumerate mappings without storing every candidate.** Store interface scores in a flat array. Each parallel depth-first search task updates its chain assignment in place and reuses its buffers as it backtracks. With #3 disabled, the experimental build stores all complete assignments and looks up their scores in a hash table. Both paths evaluate every valid mapping. [Search implementation](crates/dockq-core/src/chainmap.rs)
+
+DockQ 2.1.3 uses a least-recently-used (LRU) cache on six functions, including chain alignment and residue-distance calculation. Each function keeps up to 128 results per process and evicts the least recently used entry when full. fast-dockq precomputes the chain-pair data and interface scores needed for a structure pair, then shares them across Rust search threads for the duration of that search. [DockQ cache definitions](https://github.com/wallnerlab/DockQ/blob/75db7ab4f6b824c70d120c5f620582e164ed5479/src/DockQ/DockQ.py)
+
+#### Exhaustive search with each optimization enabled or disabled
+
+Both inputs have eight chains. The official 1EXB example has **576 candidate mappings** and 16 reference interfaces. The 10CZ benchmark model, made by perturbing the reference coordinates and relabelling the chains, has **40,320 candidate mappings** and 18 reference interfaces. All rows use the same experimental Rust release build based on `dfdd52f`. Even with all three optimizations disabled, the baseline computes each distinct interface score once for the search.
+
+| Enabled optimizations | 1EXB time (ms) | 1EXB peak RSS (MiB) | 10CZ time (ms) | 10CZ peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| None (Rust baseline) | 53.45 | 9.23 | 110.04 | 9.29 |
+| #3 | 53.48 | 9.19 | 93.70 | 7.81 |
+| #1 | 45.41 | 9.40 | 62.56 | 9.69 |
+| #1 + #3 | 45.68 | 9.46 | 50.47 | 8.17 |
+| #2 | 39.12 | 8.89 | 82.44 | 9.12 |
+| #2 + #3 | 39.68 | 8.89 | 67.85 | 7.04 |
+| #1 + #2 | 32.48 | 9.20 | 37.83 | 9.50 |
+| #1 + #2 + #3 | 32.42 | 9.46 | 24.08 | 8.35 |
+
+Each value is the median of eight fresh CLI runs after one warm-up per configuration. The runs used default 64-bit scoring and exhaustive search on eight pinned physical cores of an Intel Xeon Silver 4310. Run order varied across rounds. Elapsed time includes CLI startup, loading and parsing both structures from a warm OS file cache, scoring, writing JSON and process exit. Peak RSS is the maximum resident memory of the whole Rust process during each run.
+
+With #1 and #2 enabled, adding #3 changed the median time on 1EXB by only 0.06 ms, within the run-to-run variation. On 10CZ the same change reduced elapsed time by **36.4%** and peak RSS by **12.1%**. All 128 runs selected the same mapping as official DockQ for their input. The largest absolute GlobalDockQ differences were `6.94e-8` on 1EXB and `4.11e-9` on 10CZ.
+
+### Memory use when scoring from Python
+
+**Structure loading.** DockQ 2.1.3 uses parsers derived from Bio.PDB to represent chains, residues and atoms as Python objects. The fast-dockq Python API reads PDB and mmCIF files directly into Rust structures, so its scoring path does not construct a Bio.PDB object hierarchy. The import measurement below includes all dependencies loaded by each API. [DockQ parsers](https://github.com/wallnerlab/DockQ/blob/75db7ab4f6b824c70d120c5f620582e164ed5479/src/DockQ/parsers.py) · [fast-dockq Python binding](crates/dockq-py/src/lib.rs)
+
+**Contact storage.** DockQ builds a float32 distance matrix for each chain pair it scores. For chains of lengths *m* and *n*, one matrix holds *m × n* values at four bytes each. fast-dockq stores native contact flags in a bitset and keeps lists of the residue pairs that meet interface, contact or clash cutoffs. [DockQ distance calculation](https://github.com/wallnerlab/DockQ/blob/75db7ab4f6b824c70d120c5f620582e164ed5479/src/DockQ/operations.pyx) · [fast-dockq contact storage](crates/dockq-core/src/contacts.rs)
+
+| Peak resident memory through each stage | DockQ 2.1.3 | fast-dockq |
+|---|---:|---:|
+| Python before importing either scorer | 10.4 MiB | 10.5 MiB |
+| After importing the scoring API | 46.4 MiB | 11.5 MiB |
+| After scoring all ten models | 122.3 MiB | 14.4 MiB |
+
+On 2026-12-11 we used the same Python 3.12 executable and fixed-map API to score the ten 1ATN poses sequentially, with one reference load and one CPU core. Each cell is the median of five fresh processes, using the Linux process high-water mark (`VmHWM` in `/proc/self/status`). These whole-process peaks include the interpreter, imported libraries, parsed structures and scoring allocations. [Input files and Python calls](BENCHMARKS.md#scoring-10-protein-docking-models)
 
 ## Empty interface selections
 
