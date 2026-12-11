@@ -1,10 +1,18 @@
 # fast-dockq: Faster DockQ v2 scoring
 
+fast-dockq scores predicted complexes against experimental structures. Across 11 reference cases, scores agreed with DockQ v2 within 0.0001, with identical winning mappings, interface order, and integer counts.
+
 **Time to score 10 docking models against one experimental structure (1ATN)**
 
 ![Time to score 10 docking models on one core: fast-dockq 41.5 ms, DockQ 2.1.3 1.069 s (25.8× faster).](docs/assets/1atn-docking-models.png)
 
-Scores matched DockQ v2 within 0.0001 across 11 reference cases. Winning chain mappings, interface order, and integer counts matched exactly.
+On one CPU core, fast-dockq scored the batch **25.8× faster** and ranked all ten models in the same order as DockQ 2.1.3. [Timing method and data](BENCHMARKS.md#scoring-10-protein-docking-models)
+
+## Python quick start
+
+Install a downloaded wheel with `python -m pip install path/to/file.whl`. For a source checkout, use `python -m pip install ./crates/dockq-py` with Rust installed.
+
+The distribution name is `fast-dockq` and the Python import is `fast_dockq`. Existing scripts can continue to import `exact_dockq` or `dockq_chainmap`.
 
 Score a predicted complex against its experimental structure:
 
@@ -15,7 +23,7 @@ result = fast_dockq.score("model.pdb", "native.pdb")
 print(result["GlobalDockQ"])
 ```
 
-In a single-core Python benchmark, fast-dockq scored 10 docking models **25.8× faster** than DockQ 2.1.3 and returned the same ranking. [Benchmark figure and timings](BENCHMARKS.md#scoring-10-protein-docking-models)
+### Using an existing DockQ script
 
 Run the official DockQ 2.1.3 Python example for 1A2K by changing **just the import line**. [Original example](https://github.com/wallnerlab/DockQ/blob/75db7ab4f6b824c70d120c5f620582e164ed5479/README.md#L213-L226)
 
@@ -24,19 +32,9 @@ Run the official DockQ 2.1.3 Python example for 1A2K by changing **just the impo
 +from fast_dockq.DockQ import load_PDB, run_on_all_native_interfaces
 ```
 
-fast-dockq finds the sequence-compatible chain mapping that maximizes **GlobalDockQ**, the mean DockQ score across native interfaces in a multimer. Its Rust command-line tool is `fast-dockq` (also installed as `exact-dockq` and `dockq-chainmap`). Use `--search bnb` for exact branch-and-bound search. The default search enumerates mappings exhaustively.
-
-## Python quick start
-
-Install a downloaded wheel with `python -m pip install path/to/file.whl`. For a source checkout, use `python -m pip install ./crates/dockq-py` with Rust installed.
-
-The distribution name is `fast-dockq` and the Python import is `fast_dockq`. Existing scripts can continue to import `exact_dockq` or `dockq_chainmap`.
-
-For an existing fixed-map scoring script, change the import line and keep the calls:
+With the new import, the same fixed-map scoring calls work:
 
 ```python
-from fast_dockq.DockQ import load_PDB, run_on_all_native_interfaces
-
 model = load_PDB("model.pdb")
 native = load_PDB("native.pdb")
 interfaces, total = run_on_all_native_interfaces(model, native, chain_map={"A": "B", "B": "A"})
@@ -44,6 +42,10 @@ print(interfaces["AB"]["DockQ"])
 ```
 
 For automatic mapping and the DockQ CLI JSON schema, use `fast_dockq.DockQ.score(model_path, native_path)` and serialize the result with `json.dump`. The loader returns a Rust-backed structure with `chain_ids` and `path`. Scripts that traverse Bio.PDB atoms or residues still need the upstream loader.
+
+## Exact and budgeted mapping
+
+fast-dockq finds the sequence-compatible chain mapping that maximizes **GlobalDockQ**, the mean DockQ score across native interfaces in a multimer. Its Rust command-line tool is `fast-dockq` (also installed as `exact-dockq` and `dockq-chainmap`). Use `--search bnb` for exact branch-and-bound search. The default search enumerates mappings exhaustively.
 
 ## Try the 1EXB example
 
