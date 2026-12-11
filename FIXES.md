@@ -6,16 +6,25 @@ Each group follows the same four steps from left to right. **Official DockQ** se
 
 ### Full CLI time and overall speedup on eight cores
 
-![Eight inputs on one logarithmic time axis. Official DockQ divided by final BnB time gives 83.0× for 1A2K, 44.2× for dimer_dimer, 36.7× for model/native, 181.2× for 1EXB, 51.9× for 6QWN, 124.4× for 1HHO/2HHB, 3,542× for 10CZ and over 7,775× for T1219v1.](docs/assets/implementation-comparisons.png)
+![Full CLI times and speedups on eight inputs. The three step rows divide each preceding time by the next. The last row compares official DockQ with final BnB. Official DockQ divided by final BnB time gives 83.0× for 1A2K, 44.2× for dimer_dimer, 36.7× for model/native, 181.2× for 1EXB, 51.9× for 6QWN, 124.4× for 1HHO/2HHB, 3,542× for 10CZ and over 7,775× for T1219v1.](docs/assets/implementation-comparisons.png)
 
-The left bracket covers **all six input pairs shipped with DockQ**, including protein, peptide and small-molecule scoring. The right bracket adds **10CZ and T1219v1** to test what happens as the chain-mapping search grows. With 40,320 candidates on 10CZ, optimized exhaustive search and BnB took almost the same time. With 3,628,800 candidates on T1219v1, BnB cut the optimized CLI time by a further **3.66×**. Blue labels give the overall speedup from official DockQ to final BnB for each input.
+The left bracket covers **all six input pairs shipped with DockQ**, including protein, peptide and small-molecule scoring. The right bracket adds **10CZ and T1219v1** to test what happens as the chain-mapping search grows. With 40,320 candidates on 10CZ, optimized exhaustive search and BnB took almost the same time. With 3,628,800 candidates on T1219v1, BnB cut the optimized CLI time by a further **3.66×**. The blue row gives the overall speedup. A step below 1× took longer than the previous stage.
 
 The final CLI was **36.7× to 181.2× faster** than DockQ 2.1.3 on these six inputs. Three inputs (dimer_dimer, model/native and 6QWN) had only one eligible chain mapping. On 1EXB, which had 576, optimizing exhaustive search reduced the median from 48.18 to 26.85 ms. BnB took 29.36 ms on the same input.
 
 The experimental baseline disables #1–#3 and supports protein and peptide scoring. For the 1HHO/2HHB small-molecule example, only that baseline is unavailable. Both optimized modes completed the ligand calculation.
 
 <details>
-<summary>Six official examples — exact timings, winning mappings and verification</summary>
+<summary>Stage ratios for all eight inputs, plus timings and verification for the six official examples</summary>
+
+| CLI time ratio | 1A2K | dimer_dimer | model/native | 1EXB | 6QWN | 1HHO/2HHB | 10CZ | T1219v1 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| DockQ → Rust baseline | 69.87× | 37.99× | 32.54× | 110.39× | 45.61× | N/A | 746.25× | >54× |
+| Baseline → #1–#3 | 1.18× | 1.09× | 1.20× | 1.79× | 1.14× | N/A | 4.81× | 39.06× |
+| Exhaustive → BnB | 1.01× | 1.07× | 0.94× | 0.91× | 1.00× | 1.03× | 0.99× | 3.66× |
+| Overall · DockQ → BnB | **83.0×** | **44.2×** | **36.7×** | **181.2×** | **51.9×** | **124.4×** | **3,542×** | **>7,775×** |
+
+Ratios use the unrounded times behind the bars. N/A marks steps that require the unavailable small-molecule baseline. T1219v1 ratios that start with official DockQ are lower bounds. The baseline-to-#1–#3 row compares the two builds in the figure. The same-binary controls for 10CZ and T1219v1 are reported below.
 
 | Official example | DockQ (ms) | Rust baseline (ms) | + #1–#3 (ms) | + BnB (ms) | DockQ / BnB | Official GlobalDockQ | Winning model:native mapping |
 |---|---:|---:|---:|---:|---:|---:|---|
@@ -49,12 +58,12 @@ fast-dockq implements DockQ v2 parsing, interface scoring and chain mapping in R
 
 ### Same-input comparison on one core
 
-The official three-chain 1A2K example has two eligible mappings. We ran DockQ 2.1.3, an experimental Rust port of its scoring workflow, and the released fast-dockq on the same model and reference. Within each row all three implementations performed the same requested task.
+The official three-chain 1A2K example has two eligible mappings. We ran DockQ 2.1.3, an experimental Rust port of its scoring workflow, and the released fast-dockq on the same model and reference. Within each row all three implementations performed the same requested task. Parentheses give the speedup over the preceding column.
 
 | 1A2K workload | Official DockQ 2.1.3 | Rust reference-path port | Released fast-dockq |
 |---|---:|---:|---:|
-| Score `BAC:ABC` with both structures loaded | 38.45 ms | 11.12 ms | 1.04 ms |
-| Fresh CLI, automatic exhaustive mapping | 528.55 ms | 28.86 ms | 7.22 ms |
+| Score `BAC:ABC` with both structures loaded | 38.45 ms | 11.12 ms (**3.46×**) | 1.04 ms (**10.71×**) |
+| Fresh CLI, automatic exhaustive mapping | 528.55 ms | 28.86 ms (**18.31×**) | 7.22 ms (**4.00×**) |
 
 On 1A2K, the Rust port scored the fixed mapping **3.46× faster than official DockQ**, and released fast-dockq was **10.71× faster than the port**. The first comparison preserves the reference scoring workflow but includes differences in numerical libraries and calling overhead. The second measures the combined effect of the released implementation. For the full CLI, the corresponding speedups were **18.31×** and **4.00×**, including startup and file parsing. All ratios use unrounded medians.
 
@@ -82,7 +91,7 @@ A single call to `score_one_vs_many` loads the reference structure once. Rust wo
 |---|---:|---:|
 | Python before importing either scorer | 10.4 MiB | 10.5 MiB |
 | After importing the scoring API | 46.4 MiB | 11.5 MiB |
-| After scoring all ten models | 122.3 MiB | 14.4 MiB |
+| After scoring all ten models | 122.3 MiB | 14.4 MiB (**88% less**) |
 
 Across the ten poses, fast-dockq used about **88% less peak process memory** than official DockQ. On 2026-12-11 we used the same Python 3.12 executable and fixed-map API to score the ten 1ATN poses sequentially, with one reference load and one CPU core. Each cell is the median of five fresh processes, using the Linux process high-water mark (`VmHWM` in `/proc/self/status`). These whole-process peaks include the interpreter, imported libraries, parsed structures and scoring allocations. [Input files and Python calls](BENCHMARKS.md#scoring-10-protein-docking-models)
 
@@ -117,9 +126,9 @@ Bars show the percentage change in the median of eight CLI runs, relative to #3 
 | #2 | 39.12 | 8.89 | 82.44 | 9.12 |
 | #2 + #3 | 39.68 | 8.89 | 67.85 | 7.04 |
 | #1 + #2 | 32.48 | 9.20 | 37.83 | 9.50 |
-| #1 + #2 + #3 | 32.42 | 9.46 | 24.08 | 8.35 |
+| #1 + #2 + #3 | 32.42 (**1.65×**) | 9.46 | 24.08 (**4.57×**) | 8.35 |
 
-Each value is the median of eight fresh CLI runs after one warm-up per configuration. The runs used default 64-bit scoring and exhaustive search on eight pinned physical cores of an Intel Xeon Silver 4310. Run order varied across rounds. Elapsed time includes CLI startup, loading and parsing both structures from a warm OS file cache, scoring, writing JSON and process exit. Peak RSS is the maximum resident memory of the whole Rust process during each run.
+The speedups in the last row are relative to the Rust baseline with all three optimizations disabled. Each value is the median of eight fresh CLI runs after one warm-up per configuration. The runs used default 64-bit scoring and exhaustive search on eight pinned physical cores of an Intel Xeon Silver 4310. Run order varied across rounds. Elapsed time includes CLI startup, loading and parsing both structures from a warm OS file cache, scoring, writing JSON and process exit. Peak RSS is the maximum resident memory of the whole Rust process during each run.
 
 All 128 runs selected the same mapping as official DockQ for their input. The largest absolute GlobalDockQ differences were `6.94e-8` on 1EXB and `4.11e-9` on 10CZ.
 
@@ -129,8 +138,8 @@ On 10CZ, scoring mappings as they were generated used **28.25 million fewer L1 d
 
 | Metric | 1EXB · store all mappings | 1EXB · score as generated | 10CZ · store all mappings | 10CZ · score as generated |
 |---|---:|---:|---:|---:|
-| L1 data-cache loads | 68,384,366 | 68,044,740 | 95,620,608 | 67,375,388 |
-| L1 data-cache load misses | 1,703,992 | 1,688,848 | 1,970,944 | 1,460,064 |
+| L1 data-cache loads | 68,384,366 | 68,044,740 | 95,620,608 | 67,375,388 (**29.5% fewer**) |
+| L1 data-cache load misses | 1,703,992 | 1,688,848 | 1,970,944 | 1,460,064 (**25.9% fewer**) |
 | L1 load miss rate | 2.4927% | 2.4821% | 2.0612% | 2.1651% |
 | Full CLI time (ms) | 19.17 | 19.13 | 20.90 | 14.87 |
 
@@ -144,14 +153,14 @@ Automatic chain mapping uses branch and bound by default. Explicit `--search exh
 
 ### When does pruning reduce the full CLI time?
 
-The 10CZ model has 40,320 possible mappings. For a larger search we used CASP16 submission `T1219v1TS015_1o` against chains A–J of PDB 9R7N. Its ten interchangeable chains give 3,628,800 possible mappings. The table compares exhaustive search with the default branch-and-bound solver. Both ran to a proven optimum on each input.
+The 10CZ model has 40,320 possible mappings. For a larger search we used CASP16 submission `T1219v1TS015_1o` against chains A–J of PDB 9R7N. Its ten interchangeable chains give 3,628,800 possible mappings. This separate 100-pair timing experiment compares exhaustive search with the default branch-and-bound solver. Both ran to a proven optimum on each input.
 
 | Input | Timed region | Exhaustive | Branch and bound | Speedup |
 |---|---|---:|---:|---:|
 | 10CZ | Full CLI | 23.87 ms | 23.75 ms | 1.005× |
 | 10CZ | Mapping search | 0.582 ms | 0.560 ms | 1.040× |
-| T1219v1 | Full CLI | 32.29 ms | 9.18 ms | 3.52× |
-| T1219v1 | Mapping search | 24.145 ms | 0.867 ms | 27.85× |
+| T1219v1 | Full CLI | 32.29 ms | 9.18 ms | **3.52×** |
+| T1219v1 | Mapping search | 24.145 ms | 0.867 ms | **27.85×** |
 
 **10CZ.** Exhaustive search took about 2.4% of the full CLI time. It visited all 40,320 complete mappings. Branch and bound reached one complete mapping during tree traversal in every profiled run, in addition to evaluating initial candidates and computing bounds on partial mappings. The full CLI medians differed by only 0.12 ms, and branch and bound was faster in 56 of 100 pairs. Both modes selected `EBHCGAFD:ABCDEFGH` with GlobalDockQ 0.5873856053.
 
