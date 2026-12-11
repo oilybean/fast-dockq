@@ -4,26 +4,28 @@ The main comparison uses **official Python DockQ 2.1.3 and the public fast-dockq
 
 ## Six official examples on eight cores
 
+The time figure and table use the **same official DockQ and final BnB runs as the first figure in [FIXES.md](FIXES.md#from-official-dockq-to-fast-dockq)**. The memory columns come from a separate measurement session.
+
 ![Full CLI elapsed time for official DockQ and the public fast-dockq default on six official inputs. Lower is faster.](docs/assets/default-cli-time.png)
 
-![Peak sum of RSS across the CLI process and its workers on the same six inputs. Lower uses less resident memory.](docs/assets/default-cli-memory.png)
+![Sampled peak sum of RSS across the CLI process and its workers on six inputs. Shared pages may be counted repeatedly. Medians of eight runs.](docs/assets/default-cli-memory.png)
 
 | Official input | DockQ time (ms) | fast-dockq time (ms) | Speedup | DockQ RSS (MiB) | fast-dockq RSS (MiB) | RSS reduction |
 |---|---:|---:|---:|---:|---:|---:|
-| 1A2K | 767.53 | 16.51 | **46.5×** | 221.72 | 5.05 | **97.7%** |
-| dimer_dimer | 696.34 | 25.50 | **27.3×** | 66.64 | 6.87 | **89.7%** |
-| model/native | 595.88 | 18.65 | **32.0×** | 60.17 | 5.37 | **91.1%** |
-| 1EXB | 6,059.17 | 40.46 | **149.8×** | 1192.06 | 10.11 | **99.2%** |
-| 6QWN | 717.11 | 21.30 | **33.7×** | 61.00 | 4.92 | **91.9%** |
-| 1HHO/2HHB | 1,138.29 | 14.78 | **77.0×** | 239.44 | 4.42 | **98.2%** |
+| 1A2K | 757.69 | 9.13 | **83.0×** | 221.72 | 5.05 | **97.7%** |
+| dimer_dimer | 662.15 | 14.96 | **44.2×** | 66.64 | 6.87 | **89.7%** |
+| model/native | 424.19 | 11.57 | **36.7×** | 60.17 | 5.37 | **91.1%** |
+| 1EXB | 5,318.64 | 29.36 | **181.2×** | 1192.06 | 10.11 | **99.2%** |
+| 6QWN | 677.75 | 13.06 | **51.9×** | 61.00 | 4.92 | **91.9%** |
+| 1HHO/2HHB | 1,091.98 | 8.78 | **124.4×** | 239.44 | 4.42 | **98.2%** |
 
 ### Measurement conditions
 
-The 2026-12-11 measurement used a clean checkout of public commit `fc9ae31`, built with `cargo build --release`, and official DockQ 2.1.3 with its compiled Cython kernels. The CPU was an Intel Xeon Silver 4310. Both tools were pinned to CPUs 0–7, eight physical cores on one socket, with `--n_cpu 8`. Official DockQ used Python 3.12.3, NumPy 1.26.4 and Biopython 1.88. BLAS/OpenMP thread counts were one. fast-dockq used its defaults, with no search-mode, precision, budget or certification override.
+Both sessions ran on 2026-12-11 using an Intel Xeon Silver 4310. Both tools were pinned to CPUs 0–7, eight physical cores on one socket, with `--n_cpu 8`. Official DockQ 2.1.3 used its compiled Cython kernels, Python 3.12.3, NumPy 1.26.4 and Biopython 1.88. BLAS/OpenMP thread counts were one.
 
-This fresh build and timing session is separate from the stage comparison in FIXES.md. Dependency versions and run-to-run variation can affect absolute times. Each available condition received one warm-up and eight timed runs. Inputs used a warm filesystem cache. Input order was shuffled and tool order alternated by round. Each timing covers fresh process startup, reading both structures, mapping, scoring, short text and JSON output, and exit. All cells report medians.
+**Time.** The shared stage-comparison session used the release build at `1386175`, default 64-bit scoring and explicit `--search bnb` for the final configuration, with `RAYON_NUM_THREADS=8`. Each setting received one warm-up and eight timed runs, interleaved with the other implementation stages in FIXES.md. Input and method order varied across rounds. All reported times are medians. Timing began after CPU affinity was applied, immediately before spawning the CLI, and ended at process exit. It includes startup, reading both structures from a warm file cache, mapping, scoring, short text and JSON output.
 
-Memory used a separate set of eight fresh runs per condition after warm-up. An observer on CPU 8 sampled `/proc` about every 1 ms, recursively summing RSS for the CLI process and its descendants at each sample. The recorded value is the highest observed sum during that run. Shared pages can be counted in more than one process, and short peaks between samples can be missed. This reports sampled process-tree resident memory. It includes Python imports and worker processes for DockQ.
+**Memory.** A separate session used a clean build at `fc9ae31` with the default search and precision settings. Its executable SHA-256 and Cargo dependency versions matched the `1386175` build exactly. Each tool received one warm-up and eight measured runs per input, with alternating tool order. The table reports medians of the per-run peaks. An observer on CPU 8 sampled `/proc` about every 1 ms, recursively summing RSS for the CLI process and its descendants at each sample. Shared pages can be counted in more than one process, and short peaks between samples can be missed. This sampled process-tree resident memory includes Python imports and worker processes for DockQ.
 
 The longest observed interval between memory samples was 10.01 ms. All measured Rust results matched the official winning chain mapping and interface order. Protein interface integer counts matched exactly, and the largest absolute difference among GlobalDockQ and checked interface metrics was `4.44e-05`, below `1e-4`. Small-molecule comparisons included interface DockQ and ligand RMSD.
 
@@ -35,12 +37,12 @@ The six pairs are the official 1A2K, dimer_dimer, model/native, 1EXB, 6QWN and 1
 Prepare the pinned reference implementation and fixtures using the [README verification setup](README.md#development-and-verification). Use each tool on the same files and output options, for example on 1A2K.
 
 ```bash
-export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 RAYON_NUM_THREADS=8
 taskset -c 0-7 .venv/bin/DockQ reference/DockQ/examples/1A2K_r_l_b.model.pdb reference/DockQ/examples/1A2K_r_l_b.pdb --n_cpu 8 --short --json dockq.json
-taskset -c 0-7 ./target/release/fast-dockq reference/DockQ/examples/1A2K_r_l_b.model.pdb reference/DockQ/examples/1A2K_r_l_b.pdb --n_cpu 8 --short --json fast.json
+taskset -c 0-7 ./target/release/fast-dockq reference/DockQ/examples/1A2K_r_l_b.model.pdb reference/DockQ/examples/1A2K_r_l_b.pdb --n_cpu 8 --search bnb --short --json fast.json
 ```
 
-For timing, measure elapsed wall time through process exit without a memory observer. For memory, sample the sum across the process tree during a separate run. An individual process's maximum RSS cannot supply that simultaneous total for multiple workers.
+For the shared timing protocol, apply CPU affinity to the timer first, then measure from immediately before spawning the CLI through process exit. Set `--search bnb` explicitly on fast-dockq to reproduce the recorded final-stage invocation. For memory, sample the sum across the process tree during a separate run. An individual process's maximum RSS cannot supply that simultaneous total for multiple workers.
 
 </details>
 

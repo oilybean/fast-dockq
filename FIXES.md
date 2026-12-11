@@ -67,13 +67,18 @@ The official three-chain 1A2K example has two eligible mappings. We ran DockQ 2.
 
 On 1A2K, the Rust port scored the fixed mapping **3.46× faster than official DockQ**, and released fast-dockq was **10.71× faster than the port**. The first comparison preserves the reference scoring workflow but includes differences in numerical libraries and calling overhead. The second measures the combined effect of the released implementation. For the full CLI, the corresponding speedups were **18.31×** and **4.00×**, including startup and file parsing. All ratios use unrounded medians.
 
-A separate four-stage run on the same 1A2K input followed the reference-path port through to default BnB. Median full CLI times were **516.44 ms** (official DockQ), **29.18 ms** (reference-path Rust port), **7.08 ms** (optimized exhaustive) and **6.63 ms** (optimized BnB). That gives a **17.7×** gain at the port, another **4.12×** across the subsequent implementation changes and **77.9×** overall. With only two candidate mappings, the last step changed the median by 0.45 ms. Each stage ran eight times on one pinned core after warm-up. All four selected `BAC:ABC` and agreed on GlobalDockQ within `1e-4`.
-
 Fixed-map timing starts after imports, structure loading and mapping setup, with empty scoring caches, and ends when the interface results are returned. DockQ and released fast-dockq use the same Python API call. The experimental port times its native scoring entry point. Full CLI timing covers process startup, parsing, any worker setup, evaluation of both mappings, short text and JSON output, and exit.
 
 Each cell is the median of 18 timed runs after one warm-up. All six tool orders occurred three times per workload. Every run started a fresh process pinned to the same Intel Xeon Silver 4310 core with a warm filesystem cache and single-threaded numerical libraries. All 108 runs matched the reference mapping `BAC:ABC`, interface order and integer counts. GlobalDockQ and the six per-interface floating-point metrics agreed within `1e-4`.
 
 The experimental port follows the reference mapping order and dense residue-distance calculation, with six independent 128-entry LRU caches. A separate audit matched the reference cache-hit and miss sequence and residue-selection order for this fixture, which fits in those caches. DockQ uses Python 3.12, compiled Cython kernels, Biopython and NumPy. The port uses a native parser and nalgebra. The released tool uses its default scoring precision and optimizations. The eight-core 1ATN batch below measures a separate workload. [Official scoring implementation](https://github.com/wallnerlab/DockQ/blob/75db7ab4f6b824c70d120c5f620582e164ed5479/src/DockQ/DockQ.py) · [Rust primitives used by the experimental port](https://github.com/aarteixeira/dockq-rs/tree/5b31c1160b92e1c451c2be1c2b79759168f29868/dockq-core/src)
+
+<details>
+<summary>Separate one-core experiment with four implementation stages (eight runs per stage)</summary>
+
+A separate four-stage run on the same 1A2K input followed the reference-path port through to default BnB. Median full CLI times were **516.44 ms** (official DockQ), **29.18 ms** (reference-path Rust port), **7.08 ms** (optimized exhaustive) and **6.63 ms** (optimized BnB). That gives a **17.7×** gain at the port, another **4.12×** across the subsequent implementation changes and **77.9×** overall. With only two candidate mappings, the last step changed the median by 0.45 ms. Each stage ran eight times on one pinned core after warm-up. All four selected `BAC:ABC` and agreed on GlobalDockQ within `1e-4`.
+
+</details>
 
 ## Batch scoring and memory use in the released implementation
 
@@ -117,6 +122,10 @@ On both 1EXB and 10CZ, enabling either #1 or #2 reduced median CLI time for ever
 
 Bars show the percentage change in the median of eight CLI runs, relative to #3 off. On 1EXB the 0.06 ms time difference was within run-to-run variation, and the peak RSS ranges overlapped. On 10CZ the median run took 13.75 ms less and used 1.15 MiB less peak memory.
 
+**Separate optimization experiment · eight runs per configuration**
+
+This experiment toggles #1–#3 in one experimental build. Its 1EXB and 10CZ times come from a separate session from the overview figure.
+
 | Enabled optimizations | 1EXB time (ms) | 1EXB peak RSS (MiB) | 10CZ time (ms) | 10CZ peak RSS (MiB) |
 |---|---:|---:|---:|---:|
 | None (Rust baseline) | 53.45 | 9.23 | 110.04 | 9.29 |
@@ -155,6 +164,10 @@ Automatic chain mapping uses branch and bound by default. Explicit `--search exh
 
 The 10CZ model has 40,320 possible mappings. For a larger search we used CASP16 submission `T1219v1TS015_1o` against chains A–J of PDB 9R7N. Its ten interchangeable chains give 3,628,800 possible mappings. This separate 100-pair timing experiment compares exhaustive search with the default branch-and-bound solver. Both ran to a proven optimum on each input.
 
+**Separate search experiment · 100 pairs per timing region**
+
+The T1219v1 CLI speedup here is 3.52×. The overview figure reports 3.66× from its own eight-run session.
+
 | Input | Timed region | Exhaustive | Branch and bound | Speedup |
 |---|---|---:|---:|---:|
 | 10CZ | Full CLI | 23.87 ms | 23.75 ms | 1.005× |
@@ -174,6 +187,8 @@ On 10CZ and T1219v1, basic BnB finished the mapping search in under 1 ms and won
 
 On 13KK, the default solver’s initial candidate, search order and tighter upper bounds let it rule out entire branches earlier. Median node visits fell from **146.4 million to about 5,523**, and the full CLI was **73.8× faster**. We selected this strongly perturbed 14-chain model because basic BnB was slow in an earlier single-core study. It has 28 native interfaces and 87,178,291,200 candidate mappings.
 
+**Separate BnB refinement experiment · 32 pairs on 10CZ and T1219v1, eight pairs on 13KK**
+
 | Input | Timed region | Basic BnB | Default BnB | Faster solver (ratio of medians) |
 |---|---|---:|---:|---|
 | 10CZ | Full CLI | 23.916 ms | 24.097 ms | Basic · 1.008× |
@@ -187,4 +202,4 @@ Both configurations used the same eight Xeon cores and timing boundaries as abov
 
 Both solvers proved the same optimum and selected the same mapping on each input. On 13KK, official DockQ scored that fixed mapping within `2.55e-8` of fast-dockq’s GlobalDockQ of 0.0889928648.
 
-With no early stopping, `--search bnb` returns a proven optimum. With a search budget such as `--time_limit 5`, check `exact` in the JSON output. If it is false, the optimum lies between `GlobalDockQ` (the score of the best mapping found) and `GlobalDockQ_UB`. With `--certify_capri`, the solver can stop once both bounds fall in the same GlobalDockQ quality band, even while the exact score is still unresolved. [CLI search options](README.md#search-options)
+With no early stopping, `--search bnb` returns a proven optimum. With a search budget such as `--time_limit 5`, check `exact` in the JSON output. If it is false, `GlobalDockQ` is the score of the best mapping found. For a fixed interface denominator, the optimum lies between that score and `GlobalDockQ_UB`. With `--certify_capri`, the solver can stop once both bounds fall in the same GlobalDockQ quality band, even while the exact score is still unresolved. [CLI search options](README.md#search-options)
