@@ -60,6 +60,14 @@ This separate experiment used an AMD Ryzen 5 5600G with the process pinned to si
 
 On 10CZ, L2 misses on requests arising from L1 data-cache misses also fell, from 309,090 to 245,144 (20.7%). Last-level cache counters were unavailable on this system. The comparison measures the combined effect of the flat score table and the change in mapping enumeration.
 
+#### Finding the best mapping with branch and bound
+
+The default exhaustive search evaluates every valid mapping. With `--search bnb`, fast-dockq uses the same interface scores and starts with a complete mapping. Its score is a lower bound on the optimum. For a partial mapping, the solver computes an upper bound on what the remaining chain assignments could achieve. If that upper bound is below the best complete score already found, it can skip every completion of that partial mapping. [Branch-and-bound implementation](crates/dockq-core/src/bnb.rs)
+
+On the 10CZ model above, both searches returned the same mapping (`EBHCGAFD:ABCDEFGH`) and GlobalDockQ (0.5873856053). In one eight-core run of the public release build, the exhaustive search visited **40,320 complete mappings**. The branch-and-bound search reached **one complete mapping during tree traversal** and proved the optimum. The traversal count excludes the complete mappings evaluated to find the initial lower bound.
+
+With no early stopping, `--search bnb` returns a proven optimum. With a search budget such as `--time_limit 5`, check `exact` in the JSON output. If it is false, the optimum lies between `GlobalDockQ` (the score of the best mapping found) and `GlobalDockQ_UB`. With `--certify_capri`, the solver can stop once both bounds fall in the same GlobalDockQ quality band, even while the exact score is still unresolved. [CLI search options](README.md#search-options)
+
 ### Memory use when scoring from Python
 
 **Structure loading.** DockQ 2.1.3 uses parsers derived from Bio.PDB to represent chains, residues and atoms as Python objects. The fast-dockq Python API reads PDB and mmCIF files directly into Rust structures, so its scoring path does not construct a Bio.PDB object hierarchy. The import measurement below includes all dependencies loaded by each API. [DockQ parsers](https://github.com/wallnerlab/DockQ/blob/75db7ab4f6b824c70d120c5f620582e164ed5479/src/DockQ/parsers.py) · [fast-dockq Python binding](crates/dockq-py/src/lib.rs)
