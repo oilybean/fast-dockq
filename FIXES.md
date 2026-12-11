@@ -1,5 +1,35 @@
 # Implementation notes and scoring fixes
 
+## From official DockQ to fast-dockq
+
+```mermaid
+flowchart LR
+    dockq["Official DockQ 2.1.3<br/>Python + Cython"]
+    port["Experimental Rust port<br/>Reference scoring order and LRU caches"]
+    exhaustive["fast-dockq with optimizations 1–3<br/>Score every valid mapping"]
+    bnb["fast-dockq with BnB (default)<br/>Prune branches using score bounds"]
+    dockq --> port --> exhaustive --> bnb
+```
+
+The Rust port follows DockQ’s scoring workflow. The optimized exhaustive implementation **reuses alignments and contacts** (#1), **skips reference chain pairs with no contacts** (#2), and **scores mappings as it generates them** (#3). The BnB mode uses the same precomputed interface scores and can skip a whole branch once its upper bound falls below the best score already found.
+
+Both comparisons report median full CLI time, including startup and structure loading.
+
+**Implementation comparison on one core**
+
+| Input | Official DockQ 2.1.3 | Experimental Rust port | Optimized exhaustive |
+|---|---:|---:|---:|
+| 1A2K | 528.55 ms | 28.86 ms | 7.22 ms |
+
+**Search mode comparison on eight cores**
+
+| Input | Optimized exhaustive | Default BnB | BnB speedup |
+|---|---:|---:|---:|
+| 10CZ | 23.87 ms | 23.75 ms | 1.005× |
+| T1219v1 | 32.29 ms | 9.18 ms | 3.52× |
+
+The 1A2K row measures the combined differences between implementations. A separate experiment switches optimizations #1–#3 on and off in all eight combinations to measure their individual effects. [Optimization timings and peak memory](#exhaustive-search-with-each-optimization-enabled-or-disabled)
+
 ## Rust implementation of DockQ v2
 
 fast-dockq implements DockQ v2 parsing, interface scoring and chain mapping in Rust. The CLI and Python bindings call the same scoring code.
@@ -134,17 +164,3 @@ Both configurations used the same eight Xeon cores and timing boundaries as abov
 Both solvers proved the same optimum and selected the same mapping on each input. On 13KK, official DockQ scored that fixed mapping within `2.55e-8` of fast-dockq’s GlobalDockQ of 0.0889928648.
 
 With no early stopping, `--search bnb` returns a proven optimum. With a search budget such as `--time_limit 5`, check `exact` in the JSON output. If it is false, the optimum lies between `GlobalDockQ` (the score of the best mapping found) and `GlobalDockQ_UB`. With `--certify_capri`, the solver can stop once both bounds fall in the same GlobalDockQ quality band, even while the exact score is still unresolved. [CLI search options](README.md#search-options)
-
-## Empty interface selections
-
-On 2026-12-11, fast-dockq adopted DockQ 2.1.3’s rule for computing interface RMSD when an aligned chain has no residues in the interface selection. In that case, DockQ uses all aligned backbone atoms from that chain. Earlier fast-dockq builds omitted those atoms from the fit, which could inflate the DockQ score. Fix and regression test (`2ff549e`)
-
-For CASP16 model **H1236TS059_4**, both tools chose the mapping `ACEFGBHID:ABCDEFGHI`. Correcting the atom selection changed the score for that same mapping.
-
-| Scorer | GlobalDockQ |
-|---|---:|
-| fast-dockq before the fix (`4baf1b9`) | 0.1347363448 |
-| fast-dockq with the fix (`2ff549e`) | 0.0160617101 |
-| Official DockQ 2.1.3 | 0.0160617060 |
-
-This was the only model in the 1,090-model validation set whose absolute GlobalDockQ difference previously exceeded `1e-4`. After the fix, all 1,090 passed that tolerance, with a maximum difference of `1.88e-6`. [CASP16 validation results](BENCHMARKS.md#agreement-across-1090-models)

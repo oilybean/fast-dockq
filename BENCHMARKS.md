@@ -193,7 +193,7 @@ On 2026-12-11 we rescored all 1,090 models from nine targets with the fast-dockq
 
 ![Cumulative percentage of the 1,090 models within each absolute GlobalDockQ difference from DockQ 2.1.3. All models fell below the test tolerance of 0.0001.](docs/assets/casp16-score-agreement.png)
 
-Both tools assigned every model to the same score band at GlobalDockQ thresholds 0.23, 0.49 and 0.80. [Scoring fix for empty interface selections](FIXES.md#empty-interface-selections)
+Both tools assigned every model to the same score band at GlobalDockQ thresholds 0.23, 0.49 and 0.80.
 
 ## Score agreement with DockQ v2.1.3
 
