@@ -1,6 +1,6 @@
 # fast-dockq: Faster DockQ v2 scoring
 
-fast-dockq scores predicted complexes against experimental structures. Across 11 reference cases, scores agreed with DockQ v2 within 0.0001, with identical winning mappings, interface order, and integer counts.
+fast-dockq scores predicted complexes against experimental structures. Across 11 reference cases, its scores matched DockQ v2 within 0.0001.
 
 **Time to score 10 docking models against one experimental structure (1ATN)**
 
