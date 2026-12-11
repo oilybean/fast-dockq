@@ -45,6 +45,21 @@ Each value is the median of eight fresh CLI runs after one warm-up per configura
 
 All 128 runs selected the same mapping as official DockQ for their input. The largest absolute GlobalDockQ differences were `6.94e-8` on 1EXB and `4.11e-9` on 10CZ.
 
+#### CPU cache measurements on AMD Ryzen 5 5600G
+
+On 10CZ, scoring mappings as they were generated used **28.25 million fewer L1 data-cache loads (29.5%)** while evaluating the same 40,320 candidates and selecting the same mapping. L1 misses fell by **25.9%**. The miss rate rose slightly because loads fell faster than misses. On 1EXB, L1 loads fell by only 0.5% and median CLI time changed by 0.04 ms.
+
+| Metric | 1EXB · store all mappings | 1EXB · score as generated | 10CZ · store all mappings | 10CZ · score as generated |
+|---|---:|---:|---:|---:|
+| L1 data-cache loads | 68,384,366 | 68,044,740 | 95,620,608 | 67,375,388 |
+| L1 data-cache load misses | 1,703,992 | 1,688,848 | 1,970,944 | 1,460,064 |
+| L1 load miss rate | 2.4927% | 2.4821% | 2.0612% | 2.1651% |
+| Full CLI time (ms) | 19.17 | 19.13 | 20.90 | 14.87 |
+
+This separate experiment used an AMD Ryzen 5 5600G with the process pinned to six physical cores (CPUs 0–5) and the CLI set to `--n_cpu 8`. Both configurations kept #1 and #2 enabled. Linux `perf stat` 7.0.14 on kernel `7.0.0-44-generic` counted user-space events across the launch wrapper and the full CLI. L1 counts and per-run miss rates are medians of eight runs per configuration. CLI times are medians of 16 runs across the L1 and L2 counter sessions.
+
+On 10CZ, L2 misses on requests arising from L1 data-cache misses also fell, from 309,090 to 245,144 (20.7%). Last-level cache counters were unavailable on this system. The comparison measures the combined effect of the flat score table and the change in mapping enumeration.
+
 ### Memory use when scoring from Python
 
 **Structure loading.** DockQ 2.1.3 uses parsers derived from Bio.PDB to represent chains, residues and atoms as Python objects. The fast-dockq Python API reads PDB and mmCIF files directly into Rust structures, so its scoring path does not construct a Bio.PDB object hierarchy. The import measurement below includes all dependencies loaded by each API. [DockQ parsers](https://github.com/wallnerlab/DockQ/blob/75db7ab4f6b824c70d120c5f620582e164ed5479/src/DockQ/parsers.py) · [fast-dockq Python binding](crates/dockq-py/src/lib.rs)
