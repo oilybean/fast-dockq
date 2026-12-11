@@ -51,19 +51,6 @@ Total DockQ over 16 native interfaces: 0.852 with BACDFHEG:ABDCEGFH model:native
 
 Read the mapping column by column: model chain B maps to native chain A, model chain A to native chain B, and so on. The score is the optimal GlobalDockQ rounded to three decimals.
 
-## Performance
-
-On the low-quality 14-chain 13KK model, two configurations of the same release CLI used one thread and returned the same exact score (GlobalDockQ 0.089 at displayed precision). Both used chain ordering and a greedy initial mapping refined by pairwise swaps.
-
-| Branch-and-bound configuration | Visited nodes | Search time | End-to-end CLI time |
-|---|---:|---:|---:|
-| Edge-wise upper bound | 144,296,470 | 30.670 s | 30.713 s |
-| Assignment bounds and reduced-cost pruning | 4,314 | 0.259 s | 0.302 s |
-
-That is about **102× faster end to end on this input**. The baseline exceeded 30 seconds and was timed once. The full solver time is the median of three runs after warm-up.
-
-In a separate eight-thread benchmark on 12 perturbed 16-, 20- and 24-chain homomers, every run finished in under 0.2 s end to end. Ten runs established the exact score. On the two low-quality 20- and 24-chain inputs, class-based stopping certified GlobalDockQ below 0.23 while leaving the exact score unresolved. [Benchmark protocols and results](BENCHMARKS.md)
-
 ## Search options
 
 - `--search bnb` precomputes interface scores and prunes partial mappings using upper bounds. With unrestricted search it returns a proven optimum.
@@ -97,7 +84,7 @@ DOCKQ_PROFILE=1 ./target/release/fast-dockq model.pdb native.pdb --short --n_cpu
 
 Use `--float32-compat` for single-precision backbone superposition and RMSD in protein/peptide or nucleic-acid scoring. The default retains double-precision superposition. The option is available on the single-pair and batch CLI and as `float32_compat=True` on Python's `score`, `score_pairs`, and `score_one_vs_many`. Small-molecule symmetry scoring uses its existing calculation.
 
-In the 11 official regression examples, the compatibility mode matches DockQ 2.1.3 CLI stdout byte for byte. Unrounded metrics can differ between SVD implementations. When two candidate mappings have nearly equal scores, the compatibility mode can select a different mapping from official DockQ, as observed for two CASP16 models. See the [fixed-mapping comparison](BENCHMARKS.md#official-dockq-fixed-mapping-check). Reproduce the text comparison with `bash scripts/verify_parity.sh --float32-compat` after building the release CLI and installing the reference executable at `.venv/bin/DockQ`.
+In the 11 official regression examples, the compatibility mode matches DockQ 2.1.3 CLI stdout byte for byte. Unrounded metrics can differ between SVD implementations. When two candidate mappings have nearly equal scores, the compatibility mode can select a different mapping from official DockQ. Reproduce the text comparison with `bash scripts/verify_parity.sh --float32-compat` after building the release CLI and installing the reference executable at `.venv/bin/DockQ`.
 
 ### Python API (`fast_dockq`, PyO3)
 

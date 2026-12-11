@@ -46,6 +46,6 @@ PY
 
 bench_case "1A2K (3 chains, 2 combos, PDB)" 20 examples/1A2K_r_l_b.model.pdb examples/1A2K_r_l_b.pdb --short
 bench_case "dimer_dimer (4 chains, 1 combo, PDB)" 20 examples/dimer_dimer.model.pdb examples/dimer_dimer.pdb --short
-bench_case "1EXB (8 chains, 576 combos, PDB)" 10 examples/1EXB_r_l_b.model.pdb examples/1EXB_r_l_b.pdb --short
+bench_case "1EXB (8 chains, 576 combos, PDB)" 3 examples/1EXB_r_l_b.model.pdb examples/1EXB_r_l_b.pdb --short --n_cpu 8
 bench_case "1EXB mmCIF.gz (--mapping DH:AE)" 10 examples/1EXB_r_l_b.model.pdb examples/1EXB.cif.gz --mapping DH:AE --short
 bench_case "6qwn mmCIF.gz (--capri_peptide)" 10 examples/6qwn-assembly1.cif.gz examples/6qwn-assembly2.cif.gz --capri_peptide --short
