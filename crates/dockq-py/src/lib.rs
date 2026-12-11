@@ -8,6 +8,8 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
+pyo3::create_exception!(_core, NoNativeInterfaces, PyRuntimeError);
+
 fn parse_search_mode(s: &str) -> PyResult<SearchMode> {
     match s.to_ascii_lowercase().as_str() {
         "exhaustive" => Ok(SearchMode::Exhaustive),
@@ -28,6 +30,11 @@ fn interface_to_pydict<'py>(py: Python<'py>, r: &InterfaceResult) -> PyResult<Bo
     d.set_item("native_chain2", &r.native_chain2)?;
     if let Some(ref het) = r.is_het {
         d.set_item("is_het", het)?;
+        let mapping = PyDict::new(py);
+        for (model, native) in r.atom_mapping.iter().enumerate() {
+            mapping.set_item(model, native)?;
+        }
+        d.set_item("mapping", mapping)?;
     } else {
         d.set_item("is_het", false)?;
         d.set_item("F1", r.f1)?;
@@ -193,7 +200,12 @@ fn run_on_all_native_interfaces<'py>(
 
     let report = py
         .allow_threads(|| run_dockq(&model.inner, &native.inner, &parsed_mapping, &config))
-        .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        .map_err(|e| match e {
+            dockq_core::error::DockQError::NoNativeInterfaces => {
+                NoNativeInterfaces::new_err(e.to_string())
+            }
+            _ => PyRuntimeError::new_err(e.to_string()),
+        })?;
 
     let result_dict = PyDict::new(py);
     for r in &report.interfaces {
@@ -366,6 +378,10 @@ fn score_pairs<'py>(
 
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add(
+        "NoNativeInterfaces",
+        m.py().get_type::<NoNativeInterfaces>(),
+    )?;
     m.add_class::<PyStructure>()?;
     m.add_function(wrap_pyfunction!(load_PDB, m)?)?;
     m.add_function(wrap_pyfunction!(run_on_all_native_interfaces, m)?)?;

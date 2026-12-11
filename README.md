@@ -4,6 +4,25 @@ On the eight-chain 1EXB example, the recorded end-to-end times were 5.31 s for D
 
 fast-dockq finds the sequence-compatible chain mapping that maximizes **GlobalDockQ**, the mean DockQ score across native interfaces in a multimer. Its Rust command-line tool is `fast-dockq` (also installed as `exact-dockq` and `dockq-chainmap`). Use `--search bnb` for exact branch-and-bound search. The default search enumerates mappings exhaustively.
 
+## Python quick start
+
+Install a downloaded wheel with `python -m pip install path/to/file.whl`. For a source checkout, use `python -m pip install ./crates/dockq-py` with Rust installed.
+
+The distribution name is `fast-dockq` and the Python import is `fast_dockq`. Existing scripts can continue to import `exact_dockq` or `dockq_chainmap`.
+
+For an existing fixed-map scoring script, change the import line and keep the calls:
+
+```python
+from fast_dockq.DockQ import load_PDB, run_on_all_native_interfaces
+
+model = load_PDB("model.pdb")
+native = load_PDB("native.pdb")
+interfaces, total = run_on_all_native_interfaces(model, native, chain_map={"A": "B", "B": "A"})
+print(interfaces["AB"]["DockQ"])
+```
+
+For automatic mapping and the DockQ CLI JSON schema, use `fast_dockq.DockQ.score(model_path, native_path)` and serialize the result with `json.dump`. The loader returns a Rust-backed structure with `chain_ids` and `path`. Scripts that traverse Bio.PDB atoms or residues still need the upstream loader.
+
 ## Try the 1EXB example
 
 With Rust, Cargo and curl installed, run these commands from the repository root. They build the CLI and download the eight-chain model and reference from a pinned revision of the upstream DockQ examples.
@@ -102,7 +121,7 @@ res_sm = dcm.score("1HHO_hem.cif", "2HHB_hem.cif", small_molecule=True, mapping=
 outcomes = dcm.score_one_vs_many("native.pdb", ["m1.pdb", "m2.pdb"], search="bnb", n_cpu=8)
 pair_outcomes = dcm.score_pairs([("m1.pdb", "n1.pdb"), ("m2.pdb", "n2.pdb")], n_cpu=8)
 
-# Drop-in DockQ-style API
+# Native fixed-map API (tuple interface keys)
 model = dcm.load_PDB("model.pdb")
 native = dcm.load_PDB("native.pdb")
 ifaces, total_dockq = dcm.run_on_all_native_interfaces(model, native, chain_map={"A": "A", "B": "B"})

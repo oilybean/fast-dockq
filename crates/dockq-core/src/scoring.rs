@@ -30,6 +30,8 @@ pub struct InterfaceResult {
     pub len2: usize,
     pub class1: &'static str,
     pub class2: &'static str,
+    #[serde(skip)]
+    pub atom_mapping: Vec<usize>,
     pub is_het: Option<String>,
 }
 
@@ -258,6 +260,7 @@ pub fn calc_interface_dockq_cached(
         len2,
         class1,
         class2,
+        atom_mapping: Vec::new(),
         is_het: None,
     })
 }

@@ -115,7 +115,7 @@ fn min_isomorphic_sq_dist(
     gb: &BondGraph,
     rot_sample: &[[f64; 3]],
     ref_coords: &[[f64; 3]],
-) -> Option<f64> {
+) -> Option<(f64, Vec<usize>)> {
     let n = ga.n;
     if n == 0 || gb.n != n {
         return None;
@@ -137,7 +137,11 @@ fn min_isomorphic_sq_dist(
         let next_u = (0..n)
             .filter(|&u| !in_order[u])
             .min_by_key(|&u| {
-                let has_parent = if adj_to_ordered[u] > 0 { 0usize } else { 1usize };
+                let has_parent = if adj_to_ordered[u] > 0 {
+                    0usize
+                } else {
+                    1usize
+                };
                 let class_sz = color_nodes_b[ca[u]].len();
                 let neg_deg = usize::MAX - ga.adj[u].len();
                 (has_parent, class_sz, neg_deg, u)
@@ -184,14 +188,16 @@ fn min_isomorphic_sq_dist(
         map_at_depth: Vec<usize>,
         used_b: Vec<bool>,
         best_sq: f64,
-        found_any: bool,
+        best_mapping: Vec<usize>,
     }
 
     fn dfs(ctx: &mut IsoCtx<'_>, depth: usize, partial_sq: f64) {
         if depth == ctx.n {
             if partial_sq < ctx.best_sq {
                 ctx.best_sq = partial_sq;
-                ctx.found_any = true;
+                for (&u, &v) in ctx.order.iter().zip(&ctx.map_at_depth) {
+                    ctx.best_mapping[u] = v;
+                }
             }
             return;
         }
@@ -253,13 +259,15 @@ fn min_isomorphic_sq_dist(
         map_at_depth: vec![0; n],
         used_b: vec![false; n],
         best_sq: f64::INFINITY,
-        found_any: false,
+        best_mapping: vec![0; n],
     };
 
     // Suppress unused field warning
     let _ = ctx.ga.n;
     dfs(&mut ctx, 0, 0.0);
-    ctx.found_any.then_some(ctx.best_sq)
+    ctx.best_sq
+        .is_finite()
+        .then_some((ctx.best_sq, ctx.best_mapping))
 }
 
 /// Computes symmetry-corrected ligand RMSD (`calc_sym_corrected_lrmsd` in `DockQ.py`)
@@ -359,7 +367,8 @@ pub fn calc_sym_corrected_lrmsd(
     let sample_graph = BondGraph::from_atoms(&sample_filtered);
     let ref_graph = BondGraph::from_atoms(&ref_filtered);
 
-    let min_sq = min_isomorphic_sq_dist(&sample_graph, &ref_graph, &rot_sample, &ref_coords)?;
+    let (min_sq, atom_mapping) =
+        min_isomorphic_sq_dist(&sample_graph, &ref_graph, &rot_sample, &ref_coords)?;
     let min_lrms = (min_sq / sample_filtered.len() as f64).sqrt();
     let dockq = dockq_formula(0.0, 0.0, min_lrms);
 
@@ -383,6 +392,7 @@ pub fn calc_sym_corrected_lrmsd(
         len2: native_chain2.len(),
         class1: if lig_is_chain0 { "ligand" } else { "receptor" },
         class2: if lig_is_chain0 { "receptor" } else { "ligand" },
+        atom_mapping,
         is_het: sample_lig.is_het.clone(),
     })
 }
