@@ -155,7 +155,7 @@ On 2026-12-11 we rescored all 1,090 models from nine targets with the corrected 
 
 All **11 reference cases** passed the numerical JSON checks. The winning chain mapping, interface order and integer counts matched exactly. Across GlobalDockQ and the per-interface metrics (DockQ, iRMSD, LRMSD, fnat, fnonnat and F1), the largest absolute difference was **`4.44e-5`**, below the `1e-4` test tolerance. [Parity checks](scripts/verify_parity.py)
 
-The three-decimal CLI text comparison against the upstream fixtures differs on one ligand RMSD value in three 1EXB cases. For interface FH:EG, fast-dockq prints 0.001 and the fixtures print 0.000.
+The three-decimal CLI text comparison against the upstream fixtures differs on one ligand RMSD value in three 1EXB cases. For interface FH:EG, default mode prints 0.001 and the fixtures print 0.000.
 
 <details>
 <summary>Results for each reference case</summary>
@@ -175,6 +175,27 @@ The three-decimal CLI text comparison against the upstream fixtures differs on o
 | `6qwn` mmCIF.gz `--capri_peptide` | `AF:BG` | 1 | `1.57e-06` |
 
 </details>
+
+## Precision modes
+
+fast-dockq uses double precision for backbone superposition by default. The optional `--float32-compat` mode uses single precision to reproduce DockQ's printed output. The following measurements used the same release build (`2ff549e`) on 2026-12-11.
+
+| Workload (8 cores) | Default (64-bit) | Float32 compatibility |
+|---|---:|---:|
+| 1ATN, 10 distinct models, fixed-map Python batch | 19.58 ms | 19.65 ms |
+| 1EXB, one eight-chain model, exhaustive CLI search | 34.38 ms | 33.97 ms |
+
+Both modes ran on CPUs 0–7 of the same Xeon Silver 4310. Times are medians of 12 timed runs per mode after one warm-up each, alternating execution order. On 1ATN we timed `score_one_vs_many(..., mapping="AB:AB", n_cpu=8)` after import, toggling `float32_compat`. On 1EXB we timed the full `fast-dockq` process with `--short --n_cpu 8`, toggling `--float32-compat`. Median times differed by less than 0.5 ms on each workload.
+
+| Agreement with DockQ 2.1.3 | Default (64-bit) | Float32 compatibility |
+|---|---:|---:|
+| Same winning chain mapping, CASP16 | 1,090/1,090 | 1,088/1,090 |
+| Absolute GlobalDockQ difference below `1e-4`, CASP16 | 1,090/1,090 | 1,090/1,090 |
+| Median absolute GlobalDockQ difference, CASP16 | `2.38e-08` | `1.35e-08` |
+| Maximum absolute GlobalDockQ difference, CASP16 | `1.88e-06` | `2.39e-05` |
+| Matching CLI text, 11 official examples | 8/11 | 11/11 |
+
+Both modes used the same nine-target CASP16 inputs, automatic mapping and single-threaded search described above. Float32 selected different mappings on `T1239v1TS272_3o` and `T1239v1TS272_4o`. Both modes matched the official score band on all 1,090 models. For the 1EXB FH:EG interface, the unrounded ligand RMSD was 0.000497885 Å in DockQ, 0.000502755 Å in default mode and 0.000499293 Å in compatibility mode. The three-decimal outputs were 0.000, 0.001 and 0.000 Å, respectively. [CLI text checks](scripts/verify_parity.sh)
 
 ## Recorded full-CLI timing on 1EXB
 
