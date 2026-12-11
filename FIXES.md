@@ -13,22 +13,21 @@ flowchart LR
 
 The Rust port follows DockQ’s scoring workflow. The optimized exhaustive implementation **reuses alignments and contacts** (#1), **skips reference chain pairs with no contacts** (#2), and **scores mappings as it generates them** (#3). The BnB mode uses the same precomputed interface scores and can skip a whole branch once its upper bound falls below the best score already found.
 
-Both comparisons report median full CLI time, including startup and structure loading.
+The bars show median full CLI time from process startup to exit, including loading the structures. Shorter bars mean faster runs.
 
-**Implementation comparison on one core**
+![1A2K, one core. Official DockQ 2.1.3 took 528.55 ms, the experimental Rust port 28.86 ms and optimized exhaustive search 7.22 ms.](docs/assets/1a2k-implementation-cli.png)
 
-| Input | Official DockQ 2.1.3 | Experimental Rust port | Optimized exhaustive |
-|---|---:|---:|---:|
-| 1A2K | 528.55 ms | 28.86 ms | 7.22 ms |
+On 1A2K, the Rust port was **18.31× faster** than official DockQ. The optimized exhaustive implementation was a further **4.00× faster** than the port.
 
-**Search mode comparison on eight cores**
+![10CZ, eight cores. Optimized exhaustive search took 23.87 ms and default BnB took 23.75 ms.](docs/assets/10cz-implementation-cli.png)
 
-| Input | Optimized exhaustive | Default BnB | BnB speedup |
-|---|---:|---:|---:|
-| 10CZ | 23.87 ms | 23.75 ms | 1.005× |
-| T1219v1 | 32.29 ms | 9.18 ms | 3.52× |
+On 10CZ, BnB saved **0.12 ms** over the full CLI run (1.005×).
 
-The 1A2K row measures the combined differences between implementations. A separate experiment switches optimizations #1–#3 on and off in all eight combinations to measure their individual effects. [Optimization timings and peak memory](#exhaustive-search-with-each-optimization-enabled-or-disabled)
+![T1219v1, eight cores. Optimized exhaustive search took 32.29 ms and default BnB took 9.18 ms.](docs/assets/t1219v1-implementation-cli.png)
+
+On T1219v1, BnB cut the full CLI time from 32.29 to 9.18 ms (**3.52× faster**). Both eight-core charts use the same time scale.
+
+The 1A2K comparison measures the combined differences between implementations. A separate experiment switches optimizations #1–#3 on and off in all eight combinations to measure their individual effects. [Optimization timings and peak memory](#exhaustive-search-with-each-optimization-enabled-or-disabled)
 
 ## Rust implementation of DockQ v2
 
