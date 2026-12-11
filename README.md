@@ -1,4 +1,8 @@
-# Same results as DockQ v2, 241× faster
+# fast-dockq: Fast scoring that matches DockQ v2 on all 11 reference cases
+
+Winning chain mappings, interface order, and integer counts matched exactly. Floating-point metrics agreed to within 0.0001.
+
+On the eight-chain 1EXB benchmark, end-to-end scoring took **22 ms** with fast-dockq and **5.31 s** with DockQ 2.1.3 (241× speedup). A repeat on the same input measured 160.2×. [Benchmark results](BENCHMARKS.md)
 
 Run the official DockQ 2.1.3 Python example for 1A2K by changing **just the import line**. [Original example](https://github.com/wallnerlab/DockQ/blob/75db7ab4f6b824c70d120c5f620582e164ed5479/README.md#L213-L226)
 
@@ -6,8 +10,6 @@ Run the official DockQ 2.1.3 Python example for 1A2K by changing **just the impo
 -from DockQ.DockQ import load_PDB, run_on_all_native_interfaces
 +from fast_dockq.DockQ import load_PDB, run_on_all_native_interfaces
 ```
-
-On the eight-chain 1EXB example, the recorded end-to-end times were 5.31 s for DockQ 2.1.3 and 22 ms for fast-dockq with eight threads. Across the 11 reference cases, winning mappings, interface order and integer counts matched, with absolute differences below 0.0001 for floating-point scores. [Benchmark results](BENCHMARKS.md)
 
 fast-dockq finds the sequence-compatible chain mapping that maximizes **GlobalDockQ**, the mean DockQ score across native interfaces in a multimer. Its Rust command-line tool is `fast-dockq` (also installed as `exact-dockq` and `dockq-chainmap`). Use `--search bnb` for exact branch-and-bound search. The default search enumerates mappings exhaustively.
 
