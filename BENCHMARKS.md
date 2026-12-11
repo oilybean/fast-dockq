@@ -65,7 +65,7 @@ On 2026-12-12 we measured all three CLIs on the six official inputs and on the t
 
 The six official inputs have at most 576 candidate mappings. DockQ 2.1.3 enumerates every candidate, so it needed 71.8 s on 10CZ and was still searching T1219v1 when stopped at 60 s. The six-input rows and the two larger rows come from separate sessions on the same day.
 
-QS-based mapping is used in practice because DockQ's own search does not finish on large complexes, not because a two-second evaluation is too slow. The argument here is therefore not that fast-dockq is 200× faster than OpenStructure. It is that finding the DockQ-optimal mapping no longer takes long, so there is no reason to substitute a QS mapping for it. The [CASP16 comparison](#dockq-scores-with-qs-based-mapping) measures the cost of that substitution: 120 of 1,090 models lost at least 0.01 GlobalDockQ, 19 changed quality band, and one of nine targets had a different top-ranked model.
+QS-based mapping became common because DockQ's own search does not finish on large complexes. fast-dockq removes that constraint: it finds the DockQ-optimal mapping in less time than the QS-mapped pipeline takes. On the [CASP16 models](#dockq-scores-with-qs-based-mapping) the QS assignment was the optimal one for 396 of 1,090 models and usually stayed close otherwise, with a median loss of 0.00017. Still, 120 models lost at least 0.01 GlobalDockQ, 19 changed quality band, and one of nine targets had a different top-ranked model.
 
 For 10CZ and T1219v1 we passed each QS assignment to fast-dockq as a fixed `--mapping`, so both assignments were scored by the same DockQ scorer over the same native interfaces.
 
@@ -267,6 +267,7 @@ OpenStructure 2.12.0 selects chain assignments by QS-score. It enumerates small 
 
 | GlobalDockQ outcome with the QS assignment | Result |
 |---|---:|
+| Models where the QS assignment is the optimum | 396/1,090 |
 | Median loss relative to the optimum | 0.00017 |
 | Maximum loss | 0.05672 |
 | Models losing at least 0.01 | 120/1,090 |
