@@ -40,6 +40,25 @@ Use `--dockq-capri-peptide` for the 6QWN peptide example.
 
 </details>
 
+### Peak memory with OpenStructure
+
+![Sampled peak sum of RSS across each CLI process tree for DockQ, OpenStructure and fast-dockq on the six official inputs. Shared pages may be counted repeatedly. OpenStructure is N/A on the small-molecule input. Medians of eight runs.](docs/assets/default-cli-qs-memory.png)
+
+A second 2026-12-12 session measured peak resident memory for the same three CLIs. OpenStructure's peak was **148.9–213.3 MiB** on the five inputs it scores, **21–31×** the fast-dockq peak. DockQ used less memory than OpenStructure on three inputs and more on 1A2K and 1EXB, where its worker processes are counted together.
+
+| Input | DockQ RSS (MiB) | OpenStructure RSS (MiB) | fast-dockq RSS (MiB) | OpenStructure / fast-dockq |
+|---|---:|---:|---:|---:|
+| 1A2K | 221.79 | 150.67 | 4.93 | **30.6×** |
+| dimer_dimer | 66.88 | 167.76 | 6.88 | **24.4×** |
+| model/native | 60.38 | 158.71 | 5.35 | **29.6×** |
+| 1EXB | 1,191.75 | 213.29 | 10.08 | **21.2×** |
+| 6QWN | 61.25 | 148.88 | 4.91 | **30.3×** |
+| 1HHO/2HHB | 240.11 | N/A | 4.33 | N/A |
+
+This session used the sampler described under [Measurement conditions](#measurement-conditions): an observer on a separate core summed RSS over the CLI process and its descendants about every 1 ms, and each cell is the median of eight per-run peaks after one warm-up. Tool order rotated and input order was shuffled between rounds. The commands, options and thread settings were those of the three-tool timing run, with fast-dockq built from `5c16c2e`, whose source matches v0.1.0. The longest interval between samples was 14.00 ms. Every fast-dockq run reproduced DockQ's mapping with GlobalDockQ within `1e-4`, and OpenStructure returned the same assignment in every run of an input.
+
+Another user occupied CPU 3 during this session, so the tools were pinned to CPUs 0–2, 4 and 8–11, eight physical cores on the same socket, with the observer on CPU 6. The DockQ and fast-dockq medians are within 0.7 MiB of the 2026-12-11 values below. Most of OpenStructure's resident memory is its Python runtime and libraries, so these figures describe the CLI and not the QS mapping algorithm.
+
 ### Time and memory in the original DockQ comparison
 
 The [original two-tool timing figure](docs/assets/default-cli-time.png) and the time columns below use the **same official DockQ and final BnB runs as the first figure in [FIXES.md](FIXES.md#from-official-dockq-to-fast-dockq)**. The memory columns come from a separate measurement session.
@@ -83,6 +102,8 @@ For the shared timing protocol, apply CPU affinity to the timer first, then meas
 </details>
 
 ## Larger mapping searches with OpenStructure
+
+![Full CLI time for OpenStructure using QS mapping and fast-dockq using BnB on 10CZ and T1219v1. Medians of eight runs on eight cores.](docs/assets/large-search-qs-time.png)
 
 The six official inputs have at most 576 candidate mappings. On 2026-12-12 we repeated the OpenStructure comparison on the two larger searches from [FIXES.md](FIXES.md#from-official-dockq-to-fast-dockq), one model per input. Both tools received the same files and the same eight cores. OpenStructure 2.12.0 selected chains by QS-score and then scored DockQ. fast-dockq searched for the DockQ optimum with BnB.
 
