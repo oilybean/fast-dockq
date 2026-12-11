@@ -25,7 +25,7 @@ The experimental port follows the reference mapping order and dense residue-dist
 
 ### Scoring a batch of models
 
-A single call to `score_one_vs_many` loads the reference structure once. Rust worker threads share that structure and independently load and score each model. On the ten 1ATN poses with fixed chain assignments, fast-dockq took 16.5 ms on eight cores. DockQ 2.1.3 took 382.1 ms using eight Python workers and also loaded the reference once. The measured **23.15×** speedup covers the full batch, including worker setup, parsing and scoring. [Batch timing and method](BENCHMARKS.md#scoring-10-protein-docking-models)
+A single call to `score_one_vs_many` loads the reference structure once. Rust worker threads share that structure and independently load and score each model. On the ten 1ATN poses with fixed chain assignments, fast-dockq at commit `1386175` took 20.35 ms on eight cores. DockQ 2.1.3 took 398.02 ms using eight Python workers and also loaded the reference once. The measured **19.56×** speedup covers the full batch, including worker setup, parsing and scoring. [Batch timing and method](BENCHMARKS.md#scoring-10-protein-docking-models)
 
 ### Memory use when scoring from Python
 
