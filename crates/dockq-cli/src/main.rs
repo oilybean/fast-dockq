@@ -31,8 +31,8 @@ enum BatchFormat {
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "dockq-chainmap",
-    about = "Fast Rust implementation of DockQ v2 for biomolecular complex docking evaluation",
+    name = env!("CARGO_BIN_NAME"),
+    about = "fast-dockq: exact and bounded chain mapping for DockQ scoring",
     args_conflicts_with_subcommands = true
 )]
 struct Args {

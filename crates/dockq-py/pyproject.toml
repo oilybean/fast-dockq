@@ -3,11 +3,16 @@ requires = ["maturin>=1.7,<2.0"]
 build-backend = "maturin"
 
 [project]
-name = "dockq-chainmap"
+name = "fast-dockq"
 version = "0.1.0"
 description = "Fast Rust + PyO3 implementation of DockQ v2 with multimer chain mapping, small-molecule support, and parallel batch scoring"
 requires-python = ">=3.9"
 
+[project.urls]
+Repository = "https://github.com/oilybean/fast-dockq"
+
 [tool.maturin]
-module-name = "dockq_chainmap"
+python-source = "python"
+python-packages = ["fast_dockq", "exact_dockq", "dockq_chainmap"]
+module-name = "dockq_chainmap._core"
 features = ["pyo3/extension-module"]

@@ -1,8 +1,8 @@
 # Same results as DockQ v2, 241× faster
 
-On the eight-chain 1EXB example, the recorded end-to-end times were 5.31 s for DockQ 2.1.3 and 22 ms for ExactDockQ with eight threads. Across the 11 reference cases, winning mappings, interface order and integer counts matched, with absolute differences below 0.0001 for floating-point scores. [Benchmark results](BENCHMARKS.md)
+On the eight-chain 1EXB example, the recorded end-to-end times were 5.31 s for DockQ 2.1.3 and 22 ms for fast-dockq with eight threads. Across the 11 reference cases, winning mappings, interface order and integer counts matched, with absolute differences below 0.0001 for floating-point scores. [Benchmark results](BENCHMARKS.md)
 
-ExactDockQ finds the sequence-compatible chain mapping that maximizes **GlobalDockQ**, the mean DockQ score across native interfaces in a multimer. Its Rust command-line tool is `dockq-chainmap`. Use `--search bnb` for exact branch-and-bound search. The default search enumerates mappings exhaustively.
+fast-dockq finds the sequence-compatible chain mapping that maximizes **GlobalDockQ**, the mean DockQ score across native interfaces in a multimer. Its Rust command-line tool is `fast-dockq` (also installed as `exact-dockq` and `dockq-chainmap`). Use `--search bnb` for exact branch-and-bound search. The default search enumerates mappings exhaustively.
 
 ## Try the 1EXB example
 
@@ -14,7 +14,7 @@ base=https://raw.githubusercontent.com/bjornwallner/DockQ/75db7ab4f6b824c70d120c
 for file in 1EXB_r_l_b.model.pdb 1EXB_r_l_b.pdb; do
   curl -fsSL "$base/$file" -o "$file"
 done
-target/release/dockq-chainmap 1EXB_r_l_b.model.pdb 1EXB_r_l_b.pdb --search bnb --n_cpu 1 --short
+target/release/fast-dockq 1EXB_r_l_b.model.pdb 1EXB_r_l_b.pdb --search bnb --n_cpu 1 --short
 ```
 
 Expected first line, followed by one line per interface:
@@ -50,30 +50,30 @@ In a separate eight-thread benchmark on 12 perturbed 16-, 20- and 24-chain homom
 cargo build --release
 
 # Standard evaluation (default: --search exhaustive)
-./target/release/dockq-chainmap model.pdb native.pdb
+./target/release/fast-dockq model.pdb native.pdb
 
 # Short output, JSON export, thread count, and profiling
-DOCKQ_PROFILE=1 ./target/release/dockq-chainmap model.pdb native.pdb --short --n_cpu 8 --json out.json
+DOCKQ_PROFILE=1 ./target/release/fast-dockq model.pdb native.pdb --short --n_cpu 8 --json out.json
 
 # Mapping constraints, CAPRI peptide, and small molecules
-./target/release/dockq-chainmap model.pdb native.pdb --mapping 'AB*:BA*'
-./target/release/dockq-chainmap model.cif.gz native.cif.gz --capri_peptide
-./target/release/dockq-chainmap 1HHO_hem.cif 2HHB_hem.cif --small_molecule --mapping :ABEFG
+./target/release/fast-dockq model.pdb native.pdb --mapping 'AB*:BA*'
+./target/release/fast-dockq model.cif.gz native.cif.gz --capri_peptide
+./target/release/fast-dockq 1HHO_hem.cif 2HHB_hem.cif --small_molecule --mapping :ABEFG
 
 # Exact Branch-and-Bound for large multimers (with optional time budget / CAPRI class certification)
-./target/release/dockq-chainmap model.pdb native.pdb --search bnb --n_cpu 8
-./target/release/dockq-chainmap model.pdb native.pdb --search bnb --certify_capri --time_limit 5.0
+./target/release/fast-dockq model.pdb native.pdb --search bnb --n_cpu 8
+./target/release/fast-dockq model.pdb native.pdb --search bnb --certify_capri --time_limit 5.0
 
 # Parallel batch mode (native parsed once)
-./target/release/dockq-chainmap batch --native native.pdb --models_dir ./models --search bnb --sort --n_cpu 8
-./target/release/dockq-chainmap batch --pairs_from pairs.txt --format json -o results.json
+./target/release/fast-dockq batch --native native.pdb --models_dir ./models --search bnb --sort --n_cpu 8
+./target/release/fast-dockq batch --pairs_from pairs.txt --format json -o results.json
 ```
 
 Use `--float32-compat` for single-precision backbone superposition and RMSD in protein/peptide or nucleic-acid scoring. The default retains double-precision superposition. The option is available on the single-pair and batch CLI and as `float32_compat=True` on Python's `score`, `score_pairs`, and `score_one_vs_many`. Small-molecule symmetry scoring uses its existing calculation.
 
 In the 11 official regression examples, the compatibility mode matches DockQ 2.1.3 CLI stdout byte for byte. Unrounded metrics can differ between SVD implementations. When two candidate mappings have nearly equal scores, the compatibility mode can select a different mapping from official DockQ, as observed for two CASP16 models. See the [fixed-mapping comparison](BENCHMARKS.md#official-dockq-fixed-mapping-check). Reproduce the text comparison with `bash scripts/verify_parity.sh --float32-compat` after building the release CLI and installing the reference executable at `.venv/bin/DockQ`.
 
-### Python API (`dockq_chainmap`, PyO3)
+### Python API (`fast_dockq`, PyO3)
 
 Build & install into your active virtualenv:
 
@@ -82,7 +82,7 @@ maturin develop --release -m crates/dockq-py/Cargo.toml
 ```
 
 ```python
-import dockq_chainmap as dcm
+import fast_dockq as dcm
 
 # Single pair (protein, nucleic acid, peptide, or small molecule)
 res = dcm.score("model.pdb", "native.pdb", n_cpu=8)
@@ -123,8 +123,8 @@ crates/
 │   ├── bnb           # Exact Branch-and-Bound solver (GLB / Hungarian LAP, inner-LAP, dual RC pruning, [LB, UB])
 │   ├── chainmap      # Parallel unique-interface scoring + flat Vec<f64> zero-alloc Rayon DFS (Exhaustive / BnB)
 │   └── batch         # Parallel `score_one_vs_many` (native parsed once) & `score_pairs`
-├── dockq-cli/        # Drop-in CLI binary (`dockq-chainmap`) with `batch` subcommand
-└── dockq-py/         # PyO3 Python bindings (`dockq_chainmap`) built via maturin
+├── dockq-cli/        # Drop-in CLI binary (`fast-dockq`) with `batch` subcommand
+└── dockq-py/         # PyO3 Python bindings (`fast_dockq`) built via maturin
 ```
 
 ## Verification & Validation

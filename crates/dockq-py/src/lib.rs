@@ -365,7 +365,7 @@ fn score_pairs<'py>(
 }
 
 #[pymodule]
-fn dockq_chainmap(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyStructure>()?;
     m.add_function(wrap_pyfunction!(load_PDB, m)?)?;
     m.add_function(wrap_pyfunction!(run_on_all_native_interfaces, m)?)?;
