@@ -1,5 +1,7 @@
 # fast-dockq: Faster DockQ v2 scoring
 
+![Time to score 10 docking models on one core: fast-dockq 41.5 ms, DockQ 2.1.3 1.069 s (25.8× faster).](docs/assets/1atn-docking-models.png)
+
 Scores matched DockQ v2 within 0.0001 across 11 reference cases. Winning chain mappings, interface order, and integer counts matched exactly.
 
 Score a predicted complex against its experimental structure:
