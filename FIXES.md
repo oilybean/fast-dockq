@@ -6,7 +6,7 @@ Each group follows the same four steps from left to right. **Official DockQ** se
 
 ### Full CLI time and overall speedup on eight cores
 
-![Full CLI times and speedups on eight inputs. The three step rows divide each preceding time by the next. The last row compares official DockQ with final BnB. Official DockQ divided by final BnB time gives 83.0× for 1A2K, 44.2× for dimer_dimer, 36.7× for model/native, 181.2× for 1EXB, 51.9× for 6QWN, 124.4× for 1HHO/2HHB, 3,542× for 10CZ and over 7,775× for T1219v1.](docs/assets/implementation-comparisons.png)
+![Full CLI times and speedups on eight inputs. The three step rows divide each preceding time by the next. The last row compares official DockQ with final BnB. Official DockQ divided by final BnB time gives 83.0× for 1A2K, 44.2× for dimer_dimer, 36.7× for model/native, 181.2× for 1EXB, 51.9× for 6QWN, 124.4× for 1HHO/2HHB, 3,461× for 10CZ and over 7,775× for T1219v1.](docs/assets/implementation-comparisons.png)
 
 The first speedup row includes both the Rust implementation and interface-score reuse. The one-core port experiment follows DockQ's scoring workflow and cache policy. [One-core Rust port comparison](#same-input-comparison-on-one-core)
 
@@ -23,10 +23,10 @@ The experimental baseline disables #1–#3 and supports protein and peptide scor
 
 | CLI time ratio | 1A2K | dimer_dimer | model/native | 1EXB | 6QWN | 1HHO/2HHB | 10CZ | T1219v1 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| DockQ → Rust baseline | 69.87× | 37.99× | 32.54× | 110.39× | 45.61× | N/A | 746.25× | >54× |
+| DockQ → Rust baseline | 69.87× | 37.99× | 32.54× | 110.39× | 45.61× | N/A | 729.12× | >54× |
 | Baseline → #1–#3 | 1.18× | 1.09× | 1.20× | 1.79× | 1.14× | N/A | 4.81× | 39.06× |
 | Exhaustive → BnB | 1.01× | 1.07× | 0.94× | 0.91× | 1.00× | 1.03× | 0.99× | 3.66× |
-| Overall · DockQ → BnB | **83.0×** | **44.2×** | **36.7×** | **181.2×** | **51.9×** | **124.4×** | **3,542×** | **>7,775×** |
+| Overall · DockQ → BnB | **83.0×** | **44.2×** | **36.7×** | **181.2×** | **51.9×** | **124.4×** | **3,461×** | **>7,775×** |
 
 Ratios use the unrounded times behind the bars. N/A marks steps that require the unavailable small-molecule baseline. T1219v1 ratios that start with official DockQ are lower bounds. The baseline-to-#1–#3 row compares the two builds in the figure. The same-binary controls for 10CZ and T1219v1 are reported below.
 
@@ -49,12 +49,12 @@ All 184 timed executions completed. Every Rust result selected the official winn
 
 ### Larger mapping searches on eight cores
 
-- **10CZ · 40,320 mappings.** Most of the gain came before BnB. The two optimized searches finished within 0.27 ms of each other. The final CLI took **20.75 ms** versus **73.50 s** for official DockQ (about **3,542×** faster on this input).
+- **10CZ · 40,320 mappings.** Most of the gain came before BnB. The two optimized searches finished within 0.27 ms of each other. The final CLI took **20.75 ms** versus **71.81 s** for official DockQ (about **3,461×** faster on this input).
 - **T1219v1 · 3,628,800 mappings.** Both steps mattered. In the same experimental binary, enabling #1–#3 cut exhaustive time from **1.10 s to 28.39 ms (38.9×)** and peak resident memory from **446.8 to 4.39 MiB**. In the release binary, switching from exhaustive search to BnB cut the CLI time from **28.26 to 7.72 ms (3.66×)**. Official DockQ was still searching at the 60 s cutoff, giving a lower bound of **>7,775×** for the overall speedup.
 
 **Measurement.** All bars cover a fresh CLI process from startup through parsing, automatic mapping, short text and JSON output, and exit, on eight pinned physical Xeon Silver 4310 cores with warm input files. The arrow shows a lower bound. Rust bars are medians of eight runs per setting after a warm-up, with method order shuffled each round. The baseline uses the experimental build based on `dfdd52f` with #1–#3 off. The two rightmost bars use public build `1386175` with explicit search modes. As a control, we also enabled #1–#3 in the baseline binary itself. On 10CZ this reduced exhaustive time from 98.49 to 20.86 ms (4.72×) and peak resident memory from 9.48 to 8.36 MiB. [What #1–#3 change](#searching-for-a-chain-mapping)
 
-The 10CZ official time comes from one earlier completed run under the same CLI conditions. Every Rust run reproduced its winning mapping and GlobalDockQ within `1e-4`. On T1219v1 the Rust searches agreed on the optimum and mapping. Official DockQ confirmed the score of that fixed mapping within `1e-4`; its timed automatic search did not finish. [Search-phase measurements](#when-does-pruning-reduce-the-full-cli-time)
+The 10CZ official time is the median of three runs (71.72, 71.81 and 72.36 s) from a separate session on 2026-12-12 with the same command and `--n_cpu 8`, pinned to CPUs 2–4, 6–8, 10 and 11 because CPU 1 was occupied. Every Rust run reproduced its winning mapping and GlobalDockQ within `1e-4`. On T1219v1 the Rust searches agreed on the optimum and mapping. Official DockQ confirmed the score of that fixed mapping within `1e-4`; its timed automatic search did not finish. [Search-phase measurements](#when-does-pruning-reduce-the-full-cli-time)
 
 ## Rust implementation of DockQ v2
 
