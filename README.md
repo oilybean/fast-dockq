@@ -47,7 +47,7 @@ For automatic mapping and the DockQ CLI JSON schema, use `fast_dockq.DockQ.score
 
 ## Exact and budgeted mapping
 
-fast-dockq finds the sequence-compatible chain mapping that maximizes **GlobalDockQ**, the mean DockQ score across native interfaces in a multimer. Its Rust command-line tool is `fast-dockq` (also installed as `exact-dockq` and `dockq-chainmap`). Use `--search bnb` for exact branch-and-bound search. The default search enumerates mappings exhaustively.
+fast-dockq finds the sequence-compatible chain mapping that maximizes **GlobalDockQ**, the mean DockQ score across native interfaces in a multimer. Its Rust command-line tool is `fast-dockq` (also installed as `exact-dockq` and `dockq-chainmap`). Automatic chain mapping uses exact branch and bound by default. Set `--search exhaustive` on the CLI or `search="exhaustive"` in Python to enumerate every candidate mapping.
 
 ## Try the 1EXB example
 
@@ -81,7 +81,7 @@ Read the mapping column by column: model chain B maps to native chain A, model c
 ```bash
 cargo build --release
 
-# Standard evaluation (default: --search exhaustive)
+# Standard evaluation (default: --search bnb)
 ./target/release/fast-dockq model.pdb native.pdb
 
 # Short output, JSON export, thread count, and profiling

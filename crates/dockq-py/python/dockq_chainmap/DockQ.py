@@ -48,7 +48,7 @@ def run_on_all_native_interfaces(
 
 
 def score(model, native, *, mapping=None, no_align=False, capri_peptide=False,
-          small_molecule=False, allowed_mismatches=0, n_cpu=None, search="exhaustive"):
+          small_molecule=False, allowed_mismatches=0, n_cpu=None, search="bnb"):
     """Return the seven fields written by DockQ --json after unbudgeted search."""
     if search not in ("exhaustive", "bnb"):
         raise ValueError("search must be 'exhaustive' or 'bnb'")

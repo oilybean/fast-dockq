@@ -227,7 +227,7 @@ fn run_on_all_native_interfaces<'py>(
     small_molecule=false,
     allowed_mismatches=0,
     n_cpu=None,
-    search="exhaustive",
+    search="bnb",
     time_limit=None,
     certify_capri=false,
     float32_compat=false
@@ -278,7 +278,7 @@ fn score<'py>(
     small_molecule=false,
     allowed_mismatches=0,
     n_cpu=None,
-    search="exhaustive",
+    search="bnb",
     time_limit=None,
     certify_capri=false,
     float32_compat=false
@@ -333,7 +333,7 @@ fn score_one_vs_many<'py>(
     small_molecule=false,
     allowed_mismatches=0,
     n_cpu=None,
-    search="exhaustive",
+    search="bnb",
     time_limit=None,
     certify_capri=false,
     float32_compat=false

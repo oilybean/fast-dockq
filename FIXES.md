@@ -13,11 +13,13 @@ The official three-chain 1A2K example has two eligible mappings. We ran DockQ 2.
 | Score `BAC:ABC` with both structures loaded | 38.45 ms | 11.12 ms | 1.04 ms |
 | Fresh CLI, automatic exhaustive mapping | 528.55 ms | 28.86 ms | 7.22 ms |
 
+On 1A2K, the Rust port scored the fixed mapping **3.46× faster than official DockQ**, and released fast-dockq was **10.71× faster than the port**. The first comparison preserves the reference scoring workflow but includes differences in numerical libraries and calling overhead. The second measures the combined effect of the released implementation. For the full CLI, the corresponding speedups were **18.31×** and **4.00×**, including startup and file parsing. All ratios use unrounded medians.
+
 Fixed-map timing starts after imports, structure loading and mapping setup, with empty scoring caches, and ends when the interface results are returned. DockQ and released fast-dockq use the same Python API call. The experimental port times its native scoring entry point. Full CLI timing covers process startup, parsing, any worker setup, evaluation of both mappings, short text and JSON output, and exit.
 
 Each cell is the median of 18 timed runs after one warm-up. All six tool orders occurred three times per workload. Every run started a fresh process pinned to the same Intel Xeon Silver 4310 core with a warm filesystem cache and single-threaded numerical libraries. All 108 runs matched the reference mapping `BAC:ABC`, interface order and integer counts. GlobalDockQ and the six per-interface floating-point metrics agreed within `1e-4`.
 
-The experimental port follows the reference mapping order and dense residue-distance calculation, with six independent 128-entry LRU caches. A separate audit matched the reference cache-hit and miss sequence and residue-selection order for this fixture, which fits in those caches. DockQ uses Python 3.12, compiled Cython kernels, Biopython and NumPy. The port uses a native parser and nalgebra. The released tool uses its default scoring precision and optimizations. These ratios include differences in numerical libraries, parser and interface overhead. The eight-core 1ATN batch below measures a separate workload. [Official scoring implementation](https://github.com/wallnerlab/DockQ/blob/75db7ab4f6b824c70d120c5f620582e164ed5479/src/DockQ/DockQ.py) · [Rust primitives used by the experimental port](https://github.com/aarteixeira/dockq-rs/tree/5b31c1160b92e1c451c2be1c2b79759168f29868/dockq-core/src)
+The experimental port follows the reference mapping order and dense residue-distance calculation, with six independent 128-entry LRU caches. A separate audit matched the reference cache-hit and miss sequence and residue-selection order for this fixture, which fits in those caches. DockQ uses Python 3.12, compiled Cython kernels, Biopython and NumPy. The port uses a native parser and nalgebra. The released tool uses its default scoring precision and optimizations. The eight-core 1ATN batch below measures a separate workload. [Official scoring implementation](https://github.com/wallnerlab/DockQ/blob/75db7ab4f6b824c70d120c5f620582e164ed5479/src/DockQ/DockQ.py) · [Rust primitives used by the experimental port](https://github.com/aarteixeira/dockq-rs/tree/5b31c1160b92e1c451c2be1c2b79759168f29868/dockq-core/src)
 
 ## Batch scoring and memory use in the released implementation
 
@@ -41,7 +43,7 @@ On 2026-12-11 we used the same Python 3.12 executable and fixed-map API to score
 
 ## Searching for a chain mapping
 
-In the default exhaustive search, many candidate mappings reuse the same chain pairs. We reuse their alignments and contacts (#1), skip reference pairs that never touch (#2), and evaluate mappings without storing the full list (#3).
+In exhaustive search, many candidate mappings reuse the same chain pairs. We reuse their alignments and contacts (#1), skip reference pairs that never touch (#2), and evaluate mappings without storing the full list (#3).
 
 1. **Reuse alignments and model contacts.** Prepare the aligned backbone coordinates and receptor superposition once for each required model–reference chain pairing. Reuse the contact and clash pairs for each model chain pair across interface calculations.
 2. **Filter reference interfaces before scoring.** Compute contacts once for each reference chain pair. Skip pairs with no native contacts before scheduling interface calculations. On 1EXB this reduced the number of distinct interface queries from 400 to 224.
@@ -93,7 +95,7 @@ On 10CZ, L2 misses on requests arising from L1 data-cache misses also fell, from
 
 ## Finding the best mapping with branch and bound
 
-The default exhaustive search evaluates every valid mapping. With `--search bnb`, fast-dockq uses the same interface scores and starts with a complete mapping. Its score is a lower bound on the optimum. For a partial mapping, the solver computes an upper bound on what the remaining chain assignments could achieve. If that upper bound is below the best complete score already found, it can skip every completion of that partial mapping. [Branch-and-bound implementation](crates/dockq-core/src/bnb.rs)
+Automatic chain mapping uses branch and bound by default. Explicit `--search exhaustive` evaluates every valid mapping using the same interface scores. The default BnB solver first builds a complete mapping to establish a score to beat. The basic solver used for comparison starts without this initial candidate and explores chains in input order using a simpler upper bound. Both solvers can skip an entire branch as soon as its upper bound falls below the best complete score found so far. [Branch-and-bound implementation](crates/dockq-core/src/bnb.rs)
 
 ### When does pruning reduce the full CLI time?
 
@@ -110,20 +112,26 @@ The 10CZ model has 40,320 possible mappings. For a larger search we used CASP16 
 
 **T1219v1.** The exhaustive traversal had 90 times as many candidate mappings as 10CZ. Search accounted for about 75% of the exhaustive CLI time. Branch and bound cut the full CLI median from 32.29 ms to 9.18 ms and was faster in all 100 CLI pairs. Every run selected `GDCBFEAJHI:ABCDEFGHIJ` with GlobalDockQ 0.5919642373.
 
-In a separate 32-pair comparison on each input, basic branch and bound found the same optimal mapping on both 10CZ and T1219v1, and the default solver’s additional pruning did not reduce median search time on either.
-
 Both cases used the same default-precision release binary, eight pinned physical cores on an Intel Xeon Silver 4310 and a warm file cache. Each row reports medians from 100 pairs of fresh processes after four warm-ups per condition, with solver order alternating. Full CLI time includes startup, reading both structures, scoring and writing JSON, with profiling off. Separate runs with `DOCKQ_PROFILE=1` measured flat score-table setup and solving after interface scoring. Speedup is the ratio of the unrounded medians.
 
-### When do the additional bounds pay off?
+### When do the default BnB refinements pay off?
 
-We selected the strongly perturbed 14-chain 13KK benchmark model because the basic solver was slow in an earlier single-core study. It has 28 native interfaces and 87,178,291,200 candidate chain mappings. On the same eight Xeon cores, both unrestricted BnB configurations proved the same optimum (GlobalDockQ 0.0889928648) and chose the same mapping. Official DockQ agreed within `2.55e-8` when scoring that fixed mapping.
+On 10CZ and T1219v1, basic BnB finished the mapping search in under 1 ms and won all 32 search-time pairs on each input. Its median advantage over the default BnB solver was only **0.18 ms** and **0.26 ms** for the full CLI, respectively.
 
-| Median elapsed time | Basic BnB (level 0) | Default BnB (level 4) | Speedup |
-|---|---:|---:|---:|
-| Full CLI | 3,553.74 ms | 48.16 ms | **73.8×** |
-| Mapping search | 3,528.58 ms | 35.79 ms | **98.6×** |
+On 13KK, the default solver’s initial candidate, search order and tighter upper bounds let it rule out entire branches earlier. Median node visits fell from **146.4 million to about 5,523**, and the full CLI was **73.8× faster**. We selected this strongly perturbed 14-chain model because basic BnB was slow in an earlier single-core study. It has 28 native interfaces and 87,178,291,200 candidate mappings.
 
-We used the same timing boundaries as above, with one warm-up and eight alternating pairs per timing row. The default solver was faster in all eight pairs for both measurements. Median tree visits fell from about 146.4 million nodes to 5,523. This comparison includes all refinements enabled in the default solver.
+| Input | Timed region | Basic BnB | Default BnB | Faster solver (ratio of medians) |
+|---|---|---:|---:|---|
+| 10CZ | Full CLI | 23.916 ms | 24.097 ms | Basic · 1.008× |
+| 10CZ | Mapping search | 0.4585 ms | 0.5665 ms | Basic · 1.24× |
+| T1219v1 | Full CLI | 10.565 ms | 10.821 ms | Basic · 1.024× |
+| T1219v1 | Mapping search | 0.8475 ms | 1.0155 ms | Basic · 1.20× |
+| 13KK | Full CLI | 3,553.74 ms | 48.16 ms | Default · **73.8×** |
+| 13KK | Mapping search | 3,528.58 ms | 35.79 ms | Default · **98.6×** |
+
+Both configurations used the same eight Xeon cores and timing boundaries as above. On 10CZ and T1219v1, each row summarizes 32 alternating pairs after four warm-ups per configuration. Basic BnB won 20/32 and 23/32 full CLI pairs, respectively. On 13KK the default solver won all eight pairs for each timing after one warm-up per configuration. The benchmark compared basic BnB (`DOCKQ_BNB_ABLATION=0`) with the default (`4`), measuring all refinements together.
+
+Both solvers proved the same optimum and selected the same mapping on each input. On 13KK, official DockQ scored that fixed mapping within `2.55e-8` of fast-dockq’s GlobalDockQ of 0.0889928648.
 
 With no early stopping, `--search bnb` returns a proven optimum. With a search budget such as `--time_limit 5`, check `exact` in the JSON output. If it is false, the optimum lies between `GlobalDockQ` (the score of the best mapping found) and `GlobalDockQ_UB`. With `--certify_capri`, the solver can stop once both bounds fall in the same GlobalDockQ quality band, even while the exact score is still unresolved. [CLI search options](README.md#search-options)
 

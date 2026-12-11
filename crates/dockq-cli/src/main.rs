@@ -82,7 +82,7 @@ struct Args {
     mapping: Option<String>,
 
     /// Chain-mapping search mode: exhaustive (#1-#3 baseline) or bnb (#4 exact branch-and-bound)
-    #[arg(long, value_enum, default_value_t = CliSearchMode::Exhaustive)]
+    #[arg(long, value_enum, default_value_t = CliSearchMode::Bnb)]
     search: CliSearchMode,
 
     /// Optional time limit in seconds for BnB search (returns certified [LB, UB] interval if reached)
@@ -156,7 +156,7 @@ struct BatchArgs {
     #[arg(long, value_name = "MODELCHAINS:NATIVECHAINS")]
     mapping: Option<String>,
 
-    #[arg(long, value_enum, default_value_t = CliSearchMode::Exhaustive)]
+    #[arg(long, value_enum, default_value_t = CliSearchMode::Bnb)]
     search: CliSearchMode,
 
     #[arg(long = "time_limit", value_name = "SECS")]
@@ -550,6 +550,24 @@ fn main() -> ExitCode {
         Err(e) => {
             eprintln!("Error: {e}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn automatic_mapping_defaults_to_branch_and_bound() {
+        let single = Args::parse_from(["fast-dockq", "model.pdb", "native.pdb"]);
+        let batch = BatchArgs::parse_from(["batch", "--pairs_from", "pairs.txt"]);
+        for mode in [
+            single.search.into(),
+            batch.search.into(),
+            DockQConfig::default().search,
+        ] {
+            assert_eq!(mode, SearchMode::BranchAndBound);
         }
     }
 }

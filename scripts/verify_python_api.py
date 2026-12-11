@@ -54,12 +54,14 @@ def test_compat_module():
             out = Path(temp) / "report.json"
             subprocess.run([os.path.join(ROOT, ".venv/bin/DockQ"), mod, nat, *flags,
                             "--short", "--json", str(out)], check=True, stdout=subprocess.DEVNULL)
-            report = json.loads(json.dumps(compat.score(mod, nat, search="bnb", **kwargs)))
+            report = json.loads(json.dumps(compat.score(mod, nat, **kwargs)))
             assert_json_parity(report, json.loads(out.read_text()))
 
 
 def test_python_api_parity():
     print("=== Python API & Drop-in Parity ===")
+    for score in (dcm.score, dcm.score_one_vs_many, dcm.score_pairs, compat.score):
+        assert inspect.signature(score).parameters["search"].default == "bnb"
     # Single score: protein, multimer, capri_peptide, small_molecule
     r_1a2k = dcm.score(os.path.join(EX, "1A2K_r_l_b.model.pdb"), os.path.join(EX, "1A2K_r_l_b.pdb"))
     assert r_1a2k["best_mapping_str"] == "BAC:ABC"

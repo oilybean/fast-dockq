@@ -72,9 +72,9 @@ pub fn parse_mapping(mapping_str: Option<&str>) -> Result<ParsedMapping> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SearchMode {
     /// #3: zero-allocation Rayon-parallel exhaustive DFS (visits every permutation).
-    #[default]
     Exhaustive,
     /// #4: same DFS plus exact Branch-and-Bound pruning (tight per-edge upper bounds).
+    #[default]
     BranchAndBound,
 }
 
