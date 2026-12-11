@@ -1,4 +1,12 @@
-# Scoring fixes
+# Implementation notes and scoring fixes
+
+## Rust implementation of DockQ v2
+
+fast-dockq implements DockQ v2 parsing, interface scoring and chain mapping in Rust. The CLI and Python bindings call the same scoring code.
+
+**Scoring a batch of models.** A single call to `score_one_vs_many` loads the reference structure once. Rust worker threads share that structure and independently load and score each model. On the ten 1ATN poses with fixed chain assignments, fast-dockq took 16.5 ms on eight cores. DockQ 2.1.3 took 382.1 ms using eight Python workers and also loaded the reference once. The measured **23.15×** speedup covers the full batch, including worker setup, parsing and scoring. [Batch timing and method](BENCHMARKS.md#scoring-10-protein-docking-models)
+
+**Searching for a chain mapping.** Many candidate mappings assign the same two model chains to the same reference interface. fast-dockq caches chain alignments and contacts, computes each distinct interface score once, then looks up those scores when evaluating a mapping. On 1EXB, the exhaustive search evaluated all **576 candidate mappings** across **16 interfaces** using **224 distinct interface calculations**. [1EXB benchmark](BENCHMARKS.md#recorded-full-cli-timing-on-1exb)
 
 ## Empty interface selections
 
