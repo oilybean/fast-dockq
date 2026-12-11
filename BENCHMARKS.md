@@ -155,7 +155,20 @@ done
 
 ### Agreement across 1,090 models
 
-On 2026-12-11 we rescored all 1,090 models from nine targets with the fast-dockq release CLI and compared them with archived official DockQ 2.1.3 CLI results. Both tools chose their mappings automatically. fast-dockq used default precision with `--search bnb --n_cpu 1` and no search budget. Both tools used `--allowed_mismatches 5` for H1267 and T1270o and zero for the other targets.
+On 2026-12-11 we rescored 1,090 selected models from the nine targets below with a fast-dockq release build at `2ff549e`. We compared them with archived official DockQ 2.1.3 CLI results. Both tools chose their mappings automatically. fast-dockq used default precision with `--search bnb --n_cpu 1` and no search budget. Both tools used `--allowed_mismatches 5` for H1267 and T1270o and zero for the other targets.
+
+| CASP16 target | Models |
+|---|---:|
+| `H1202` | 150 |
+| `H1227` | 60 |
+| `H1232` | 150 |
+| `H1236` | 150 |
+| `H1267` | 120 |
+| `T1228v1o` | 150 |
+| `T1235o` | 60 |
+| `T1239v1o` | 150 |
+| `T1270o` | 100 |
+| **Total** | **1,090** |
 
 | Agreement with DockQ 2.1.3 | fast-dockq (64-bit default) |
 |---|---:|

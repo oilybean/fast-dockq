@@ -2,11 +2,15 @@
 
 ## From official DockQ to fast-dockq
 
-Each group follows the same four steps from left to right. **Official DockQ** searches exhaustively. The **Rust baseline** also searches exhaustively and already computes each distinct interface score once. **+ #1–#3** reuses chain-pair data, skips noncontacting reference pairs and scores mappings as they are generated. **+ BnB** keeps the optimized scoring path and prunes branches that cannot improve the result. The [one-core Rust port comparison](#same-input-comparison-on-one-core) measures the initial translation separately.
+Each group follows the same four steps from left to right. **Official DockQ** searches exhaustively. The **Rust baseline** also searches exhaustively and already computes each distinct interface score once. **+ #1–#3** reuses chain-pair data, skips noncontacting reference pairs and scores mappings as they are generated. **+ BnB** keeps the optimized scoring path and prunes branches that cannot improve the result.
 
 ### Full CLI time and overall speedup on eight cores
 
 ![Full CLI times and speedups on eight inputs. The three step rows divide each preceding time by the next. The last row compares official DockQ with final BnB. Official DockQ divided by final BnB time gives 83.0× for 1A2K, 44.2× for dimer_dimer, 36.7× for model/native, 181.2× for 1EXB, 51.9× for 6QWN, 124.4× for 1HHO/2HHB, 3,542× for 10CZ and over 7,775× for T1219v1.](docs/assets/implementation-comparisons.png)
+
+The first speedup row includes both the Rust implementation and interface-score reuse. The one-core port experiment follows DockQ's scoring workflow and cache policy. [One-core Rust port comparison](#same-input-comparison-on-one-core)
+
+The #1–#3 row compares the experimental baseline with the release build. The optimization experiment below toggles #1–#3 within one binary. [Same-build optimization comparison](#exhaustive-search-with-each-optimization-enabled-or-disabled)
 
 The left bracket covers **all six input pairs shipped with DockQ**, including protein, peptide and small-molecule scoring. The right bracket adds **10CZ and T1219v1** to test what happens as the chain-mapping search grows. With 40,320 candidates on 10CZ, optimized exhaustive search and BnB took almost the same time. With 3,628,800 candidates on T1219v1, BnB cut the optimized CLI time by a further **3.66×**. The blue row gives the overall speedup. A step below 1× took longer than the previous stage.
 
@@ -202,4 +206,4 @@ Both configurations used the same eight Xeon cores and timing boundaries as abov
 
 Both solvers proved the same optimum and selected the same mapping on each input. On 13KK, official DockQ scored that fixed mapping within `2.55e-8` of fast-dockq’s GlobalDockQ of 0.0889928648.
 
-With no early stopping, `--search bnb` returns a proven optimum. With a search budget such as `--time_limit 5`, check `exact` in the JSON output. If it is false, `GlobalDockQ` is the score of the best mapping found. For a fixed interface denominator, the optimum lies between that score and `GlobalDockQ_UB`. With `--certify_capri`, the solver can stop once both bounds fall in the same GlobalDockQ quality band, even while the exact score is still unresolved. [CLI search options](README.md#search-options)
+With no early stopping, `--search bnb` returns a proven optimum for the mapping objective. With a search budget such as `--time_limit 5`, check `exact` in the JSON output. If it is false, `GlobalDockQ` is the score of the best mapping found. When every candidate mapping scores the same number of interfaces, the optimum lies between that score and `GlobalDockQ_UB`. Under that same condition, `--certify_capri` can stop early when both bounds fall in the same quality band. A non-null `certified_capri_class` identifies the band containing the optimum. [CLI search options](README.md#search-options)

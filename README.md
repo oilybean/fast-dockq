@@ -1,14 +1,14 @@
 # fast-dockq: Faster DockQ v2 scoring
 
-fast-dockq scored 10 docking models against the same 1ATN reference **about 20× faster than DockQ v2** on eight CPU cores. Across 11 validation configurations covering five official example pairs, its scores matched DockQ v2 within 0.0001.
+fast-dockq scored 10 docking models against the same 1ATN reference **about 20× faster than DockQ v2** in a Python batch with a fixed chain mapping on eight CPU cores. Across 11 validation configurations covering five official example pairs, its scores matched DockQ v2 within 0.0001.
 
 [Benchmarks](BENCHMARKS.md) · [Implementation notes and scoring fixes](FIXES.md)
 
-**Time to score 10 docking models against one reference structure (1ATN) on 8 CPU cores**
+**Python batch timing for 10 docking models with a fixed chain mapping (1ATN, 8 CPU cores)**
 
-![Median batch time for ten 1ATN models on eight cores. fast-dockq took 20.35 ms and DockQ 2.1.3 took 398.02 ms (about 20× faster).](docs/assets/1atn-docking-models.png)
+![Median Python batch time for ten 1ATN models with a fixed chain mapping on eight cores. fast-dockq took 20.35 ms and DockQ 2.1.3 took 398.02 ms (about 20× faster).](docs/assets/1atn-docking-models.png)
 
-Both tools ranked all ten models in the same order. [Timing method and data](BENCHMARKS.md#scoring-10-protein-docking-models)
+Timing starts after Python imports and includes loading and scoring the batch. Both tools ranked all ten models in the same order. [Timing method and data](BENCHMARKS.md#scoring-10-protein-docking-models)
 
 ## Install from source
 
@@ -65,9 +65,10 @@ from fast_dockq.DockQ import load_PDB, run_on_all_native_interfaces
 model = load_PDB("example_inputs/1A2K_r_l_b.model.pdb")
 native = load_PDB("example_inputs/1A2K_r_l_b.pdb")
 interfaces, total = run_on_all_native_interfaces(
-    model, native, chain_map={"A": "B", "B": "A"}
+    model, native, chain_map={"A": "A", "B": "B"}
 )
-print(interfaces["AB"]["DockQ"])
+print(f"{interfaces['AB']['DockQ']:.5f}")
+# 0.94254
 ```
 
 In `chain_map`, each key is a native chain and its value is the corresponding model chain. `total` is the sum of interface DockQ scores. For automatic mapping with DockQ's JSON fields, use `fast_dockq.DockQ.score(model_path, native_path)` and serialize the result with `json.dump`.
@@ -146,9 +147,9 @@ fast-dockq selects the sequence-compatible chain mapping with the largest sum of
 
 - `--search exhaustive` evaluates every candidate mapping. In Python, use `search="exhaustive"`.
 - `--search bnb --time_limit 5` gives the mapping search a five-second budget. Structure loading and interface preparation also contribute to the full CLI time.
-- `--search bnb --certify_capri` allows early stopping when both bounds fall in the same GlobalDockQ quality band. The thresholds are 0.23, 0.49 and 0.80.
+- `--search bnb --certify_capri` allows early stopping when both bounds fall in the same GlobalDockQ quality band. The thresholds are 0.23, 0.49 and 0.80. Use this option when every candidate mapping scores the same number of interfaces.
 
-When `exact` is false, `GlobalDockQ` is the score of the best mapping found. For a fixed interface denominator, `GlobalDockQ_UB` bounds the optimum from above.
+When `exact` is false, `GlobalDockQ` is the score of the best mapping found. With that fixed interface count, `GlobalDockQ_UB` bounds the optimum from above, and a non-null `certified_capri_class` identifies the quality band containing the optimum.
 
 ```python
 import fast_dockq
@@ -158,6 +159,7 @@ result = fast_dockq.score(
     time_limit=5.0, certify_capri=True, n_cpu=8,
 )
 print(result["GlobalDockQ"], result["GlobalDockQ_UB"], result["exact"])
+print(result["certified_capri_class"])
 ```
 
 Use `DOCKQ_PROFILE=1` before a CLI command to report phase timings. [Search performance and implementation](FIXES.md#finding-the-best-mapping-with-branch-and-bound)
