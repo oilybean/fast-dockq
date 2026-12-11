@@ -103,14 +103,14 @@ For the shared timing protocol, apply CPU affinity to the timer first, then meas
 
 ## Larger mapping searches with OpenStructure
 
-![Full CLI time for OpenStructure using QS mapping and fast-dockq using BnB on 10CZ and T1219v1. Medians of eight runs on eight cores.](docs/assets/large-search-qs-time.png)
+![Full CLI time for DockQ, OpenStructure using QS mapping, and fast-dockq using BnB on 10CZ and T1219v1. DockQ was still searching T1219v1 at the 60 s cutoff.](docs/assets/large-search-qs-time.png)
 
-The six official inputs have at most 576 candidate mappings. On 2026-12-12 we repeated the OpenStructure comparison on the two larger searches from [FIXES.md](FIXES.md#from-official-dockq-to-fast-dockq), one model per input. Both tools received the same files and the same eight cores. OpenStructure 2.12.0 selected chains by QS-score and then scored DockQ. fast-dockq searched for the DockQ optimum with BnB.
+The six official inputs have at most 576 candidate mappings. On 2026-12-12 we repeated the OpenStructure comparison on the two larger searches from [FIXES.md](FIXES.md#from-official-dockq-to-fast-dockq), one model per input. All tools received the same files and eight cores. OpenStructure 2.12.0 selected chains by QS-score and then scored DockQ. fast-dockq searched for the DockQ optimum with BnB. DockQ 2.1.3 enumerated every candidate mapping. It needed 71.8 s on 10CZ and was still searching T1219v1 when stopped at 60 s.
 
-| Input | Candidate mappings | OpenStructure QS + DockQ (ms) | fast-dockq BnB + DockQ (ms) | OpenStructure / fast-dockq |
-|---|---:|---:|---:|---:|
-| 10CZ | 40,320 | 5,180.63 | 18.82 | **275.3×** |
-| T1219v1 | 3,628,800 | 1,851.16 | 9.45 | **195.9×** |
+| Input | Candidate mappings | DockQ (ms) | OpenStructure QS + DockQ (ms) | fast-dockq BnB + DockQ (ms) | DockQ / fast-dockq | OpenStructure / fast-dockq |
+|---|---:|---:|---:|---:|---:|---:|
+| 10CZ | 40,320 | 71,814.36 | 5,180.63 | 18.82 | **3,816×** | **275.3×** |
+| T1219v1 | 3,628,800 | >60,000 | 1,851.16 | 9.45 | >6,349× | **195.9×** |
 
 We then passed each QS assignment to fast-dockq as a fixed `--mapping`, so both assignments were scored by the same DockQ scorer over the same native interfaces.
 
@@ -124,12 +124,15 @@ On both inputs the QS assignment was the DockQ-optimal assignment, so the two pi
 <details>
 <summary>Measurement conditions and individual runs</summary>
 
-Times are medians of eight fresh CLI runs after one warm-up, with tool and input order alternating between rounds. The timer was pinned first, and each time runs from immediately before spawning the CLI to process exit. It includes startup, parsing warm inputs, chain mapping, scoring, and JSON output. fast-dockq was a release build of `5c16c2e`, whose source matches v0.1.0, with 64-bit scoring, `--n_cpu 8 --search bnb` and eight Rayon threads. Numerical library thread pools were set to one. Every fast-dockq run reported an exact optimum, and every run of each tool returned the same assignment.
+OpenStructure and fast-dockq times are medians of eight fresh CLI runs after one warm-up, with tool and input order alternating between rounds. The timer was pinned first, and each time runs from immediately before spawning the CLI to process exit. It includes startup, parsing warm inputs, chain mapping, scoring, and JSON output. fast-dockq was a release build of `5c16c2e`, whose source matches v0.1.0, with 64-bit scoring, `--n_cpu 8 --search bnb` and eight Rayon threads. Numerical library thread pools were set to one. Every fast-dockq run reported an exact optimum, and every run of each tool returned the same assignment.
 
 The machine was the shared Intel Xeon Silver 4310 server used above. Other users occupied CPUs 5 and 6 during this session, so the timer was pinned to CPUs 0–4, 7, 10 and 11, eight physical cores on the same socket. The other measurements in this file used CPUs 0–7.
 
-| Input | Tool | Eight timed runs in run order (ms) |
+DockQ was timed in a follow-up session the same day with `--n_cpu 8 --short --json`, pinned to CPUs 2–4, 6–8, 10 and 11 because CPU 1 was occupied. The 10CZ value is the median of three runs without a warm-up, since each run takes over a minute. All three selected the fast-dockq mapping, with GlobalDockQ within `1e-4`. The T1219v1 run was stopped after 60 s, so its ratio is a lower bound.
+
+| Input | Tool | Timed runs in run order (ms) |
 |---|---|---|
+| 10CZ | DockQ (three runs) | 71717.14, 71814.36, 72356.24 |
 | 10CZ | OpenStructure | 5376.59, 5533.67, 5120.71, 5159.53, 5201.73, 4761.62, 5587.86, 5146.13 |
 | 10CZ | fast-dockq | 22.29, 17.90, 18.67, 18.97, 18.48, 31.79, 23.36, 17.77 |
 | T1219v1 | OpenStructure | 1456.59, 1856.63, 1931.44, 1845.68, 1925.11, 1904.51, 1828.69, 1653.06 |
