@@ -12,6 +12,32 @@ fn ref_example(name: &str) -> Option<PathBuf> {
 }
 
 #[test]
+fn empty_aligned_interface_uses_the_full_aligned_backbone() {
+    use dockq_core::chainmap::{parse_mapping, run_dockq};
+    use dockq_core::parser::{pdb::parse_pdb, ParseOptions};
+
+    // Native A1 makes the only contact with B1. The model lacks A1, so
+    // the fallback must use the remaining aligned atoms, A2 and B1.
+    let native = "ATOM      1  CA  ALA A   1       0.000   0.000   0.000  1.00 20.00           C
+ATOM      2  CA  GLY A   2      20.000   0.000   0.000  1.00 20.00           C
+ATOM      3  CA  SER B   1       2.000   0.000   0.000  1.00 20.00           C";
+    let model = "ATOM      1  CA  GLY A   2      40.000   0.000   0.000  1.00 20.00           C
+ATOM      2  CA  SER B   1       2.000   0.000   0.000  1.00 20.00           C";
+    let opts = ParseOptions::new();
+    let native = parse_pdb(native, "native", &opts).unwrap();
+    let model = parse_pdb(model, "model", &opts).unwrap();
+    let mapping = parse_mapping(Some("AB:AB")).unwrap();
+    let config = DockQConfig {
+        no_align: true,
+        ..Default::default()
+    };
+    let report = run_dockq(&model, &native, &mapping, &config).unwrap();
+    assert_eq!(report.interfaces.len(), 1);
+    // The two aligned atoms are 18 Å apart in the native and 38 Å in the model.
+    assert!((report.interfaces[0].irmsd - 10.0).abs() < 1e-6);
+}
+
+#[test]
 fn test_1a2k_matches_official() {
     let (Some(model), Some(native)) = (
         ref_example("1A2K_r_l_b.model.pdb"),

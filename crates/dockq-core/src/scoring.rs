@@ -158,6 +158,12 @@ impl PreparedChainPair {
         out_model: &mut Vec<Vec3>,
         out_native: &mut Vec<Vec3>,
     ) {
+        // DockQ's subset_atoms selects every aligned residue when this chain's subset is empty.
+        if subset.is_empty() {
+            out_model.extend_from_slice(&self.backbone_model);
+            out_native.extend_from_slice(&self.backbone_native);
+            return;
+        }
         for &ai in subset {
             let s = self.backbone_offsets[ai] as usize;
             let e = self.backbone_offsets[ai + 1] as usize;
