@@ -10,6 +10,8 @@ A single call to `score_one_vs_many` loads the reference structure once. Rust wo
 
 ### Searching for a chain mapping
 
+Many candidate mappings reuse the same chain pairs. We reuse their alignments and contacts (#1), skip reference pairs that never touch (#2), and evaluate mappings without storing the full list (#3).
+
 1. **Reuse alignments and model contacts.** Prepare the aligned backbone coordinates and receptor superposition once for each required model–reference chain pairing. Reuse the contact and clash pairs for each model chain pair across interface calculations.
 2. **Filter reference interfaces before scoring.** Compute contacts once for each reference chain pair. Skip pairs with no native contacts before scheduling interface calculations. On 1EXB this reduced the number of distinct interface queries from 400 to 224.
 3. **Enumerate mappings without storing every candidate.** Store interface scores in a flat array. Each parallel depth-first search task updates its chain assignment in place and reuses its buffers as it backtracks. With #3 disabled, the experimental build stores all complete assignments and looks up their scores in a hash table. Both paths evaluate every valid mapping. [Search implementation](crates/dockq-core/src/chainmap.rs)
@@ -20,11 +22,11 @@ DockQ 2.1.3 uses a least-recently-used (LRU) cache on six functions, including c
 
 Both inputs have eight chains. The official 1EXB example has **576 candidate mappings** and 16 reference interfaces. The 10CZ benchmark model, made by perturbing the reference coordinates and relabelling the chains, has **40,320 candidate mappings** and 18 reference interfaces. All rows use the same experimental Rust release build based on `dfdd52f`. Even with all three optimizations disabled, the baseline computes each distinct interface score once for the search.
 
-**Effect of #3 with #1 and #2 enabled**
+**Evaluating mappings without storing the full list**
 
 On both 1EXB and 10CZ, enabling either #1 or #2 reduced median CLI time for every combination of the other two options, so we kept both enabled to measure the additional effect of #3.
 
-![CLI time and peak RSS with #3 off and on. On 1EXB the medians changed from 32.48 to 32.42 ms and from 9.20 to 9.46 MiB. On 10CZ they fell from 37.83 to 24.08 ms and from 9.50 to 8.35 MiB.](docs/assets/exhaustive-search-optimization-3.png)
+![CLI time and peak memory (RSS) with #3 off and on. On 1EXB the medians changed from 32.48 to 32.42 ms and from 9.20 to 9.46 MiB. On 10CZ they fell from 37.83 to 24.08 ms and from 9.50 to 8.35 MiB.](docs/assets/exhaustive-search-optimization-3.png)
 
 Bars show the percentage change in the median of eight CLI runs, relative to #3 off. On 1EXB the 0.06 ms time difference was within run-to-run variation, and the peak RSS ranges overlapped. On 10CZ the median run took 13.75 ms less and used 1.15 MiB less peak memory.
 
