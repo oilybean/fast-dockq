@@ -22,6 +22,8 @@ Both inputs have eight chains. The official 1EXB example has **576 candidate map
 
 **Effect of #3 with #1 and #2 enabled**
 
+On both 1EXB and 10CZ, enabling either #1 or #2 reduced median CLI time for every combination of the other two options, so we kept both enabled to measure the additional effect of #3.
+
 ![CLI time and peak RSS with #3 off and on. On 1EXB the medians changed from 32.48 to 32.42 ms and from 9.20 to 9.46 MiB. On 10CZ they fell from 37.83 to 24.08 ms and from 9.50 to 8.35 MiB.](docs/assets/exhaustive-search-optimization-3.png)
 
 Bars show the percentage change in the median of eight CLI runs, relative to #3 off. On 1EXB the 0.06 ms time difference was within run-to-run variation, and the peak RSS ranges overlapped. On 10CZ the median run took 13.75 ms less and used 1.15 MiB less peak memory.
