@@ -82,6 +82,53 @@ For the shared timing protocol, apply CPU affinity to the timer first, then meas
 
 </details>
 
+## Larger mapping searches with OpenStructure
+
+The six official inputs have at most 576 candidate mappings. On 2026-12-12 we repeated the OpenStructure comparison on the two larger searches from [FIXES.md](FIXES.md#from-official-dockq-to-fast-dockq), one model per input. Both tools received the same files and the same eight cores. OpenStructure 2.12.0 selected chains by QS-score and then scored DockQ. fast-dockq searched for the DockQ optimum with BnB.
+
+| Input | Candidate mappings | OpenStructure QS + DockQ (ms) | fast-dockq BnB + DockQ (ms) | OpenStructure / fast-dockq |
+|---|---:|---:|---:|---:|
+| 10CZ | 40,320 | 5,180.63 | 18.82 | **275.3×** |
+| T1219v1 | 3,628,800 | 1,851.16 | 9.45 | **195.9×** |
+
+We then passed each QS assignment to fast-dockq as a fixed `--mapping`, so both assignments were scored by the same DockQ scorer over the same native interfaces.
+
+| Input | Native interfaces | QS assignment (model:native) | GlobalDockQ with QS assignment | GlobalDockQ at BnB optimum | Loss |
+|---|---:|---|---:|---:|---:|
+| 10CZ | 18 | `EBHCGAFD:ABCDEFGH` | 0.5873856053 | 0.5873856053 | 0 |
+| T1219v1 | 21 | `GDCBFEAJHI:ABCDEFGHIJ` | 0.5919642373 | 0.5919642373 | 0 |
+
+On both inputs the QS assignment was the DockQ-optimal assignment, so the two pipelines differ here in time and not in score. OpenStructure's own average DockQ, 0.588 and 0.592, agrees to three decimals. These are two models. The [CASP16 comparison](#dockq-scores-with-qs-based-mapping) measures how often the QS assignment loses DockQ.
+
+<details>
+<summary>Measurement conditions and individual runs</summary>
+
+Times are medians of eight fresh CLI runs after one warm-up, with tool and input order alternating between rounds. The timer was pinned first, and each time runs from immediately before spawning the CLI to process exit. It includes startup, parsing warm inputs, chain mapping, scoring, and JSON output. fast-dockq was a release build of `5c16c2e`, whose source matches v0.1.0, with 64-bit scoring, `--n_cpu 8 --search bnb` and eight Rayon threads. Numerical library thread pools were set to one. Every fast-dockq run reported an exact optimum, and every run of each tool returned the same assignment.
+
+The machine was the shared Intel Xeon Silver 4310 server used above. Other users occupied CPUs 5 and 6 during this session, so the timer was pinned to CPUs 0–4, 7, 10 and 11, eight physical cores on the same socket. The other measurements in this file used CPUs 0–7.
+
+| Input | Tool | Eight timed runs in run order (ms) |
+|---|---|---|
+| 10CZ | OpenStructure | 5376.59, 5533.67, 5120.71, 5159.53, 5201.73, 4761.62, 5587.86, 5146.13 |
+| 10CZ | fast-dockq | 22.29, 17.90, 18.67, 18.97, 18.48, 31.79, 23.36, 17.77 |
+| T1219v1 | OpenStructure | 1456.59, 1856.63, 1931.44, 1845.68, 1925.11, 1904.51, 1828.69, 1653.06 |
+| T1219v1 | fast-dockq | 9.34, 8.76, 8.08, 10.53, 9.32, 12.84, 9.56, 10.36 |
+
+The 10CZ model perturbs the reference coordinates and relabels the chains. The T1219v1 input is CASP16 submission `T1219v1TS015_1o` against chains A–J of PDB 9R7N. Both are the inputs described in [FIXES.md](FIXES.md#when-does-pruning-reduce-the-full-cli-time). The submission file has no extension, so OpenStructure needs explicit formats.
+
+```bash
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 RAYON_NUM_THREADS=8
+taskset -c 0-7 ost compare-structures -m model.pdb -mf pdb -r native.pdb -rf pdb \
+  --dockq --fault-tolerant -o ost.json
+taskset -c 0-7 ./target/release/fast-dockq model.pdb native.pdb --n_cpu 8 --search bnb --short --json fast.json
+# Rescore the QS assignment from ost.json with the fast-dockq scorer
+taskset -c 0-7 ./target/release/fast-dockq model.pdb native.pdb --n_cpu 8 --mapping EBHCGAFD:ABCDEFGH --short --json qs.json
+```
+
+OpenStructure's `chain_mapping` output maps each reference chain to a model chain. OpenStructure returned the same assignment with `--qs-score` as with `--dockq` on both inputs.
+
+</details>
+
 ## Scoring 10 protein docking models
 
 The README figure uses a separately recorded batch experiment at commit `1386175`. With the chain mapping fixed, fast-dockq took **20.35 ms** to load and score the batch on eight cores. DockQ 2.1.3 took **398.02 ms**. The ratio of the unrounded medians was **19.56×**. Both tools ranked the ten models in the same order.
