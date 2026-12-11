@@ -2,32 +2,46 @@
 
 ## From official DockQ to fast-dockq
 
-```mermaid
-flowchart LR
-    dockq["Official DockQ 2.1.3<br/>Python + Cython"]
-    port["Experimental Rust port<br/>Reference scoring order and LRU caches"]
-    exhaustive["fast-dockq with optimizations 1–3<br/>Score every valid mapping"]
-    bnb["fast-dockq with BnB (default)<br/>Prune branches using score bounds"]
-    dockq --> port --> exhaustive --> bnb
-```
+Each group follows the same four steps from left to right. **Official DockQ** searches exhaustively. The **Rust baseline** also searches exhaustively and already computes each distinct interface score once. **+ #1–#3** reuses chain-pair data, skips noncontacting reference pairs and scores mappings as they are generated. **+ BnB** keeps the optimized scoring path and prunes branches that cannot improve the result. The [one-core Rust port comparison](#same-input-comparison-on-one-core) measures the initial translation separately.
 
-The Rust port follows DockQ’s scoring workflow. The optimized exhaustive implementation **reuses alignments and contacts** (#1), **skips reference chain pairs with no contacts** (#2), and **scores mappings as it generates them** (#3). The BnB mode uses the same precomputed interface scores and can skip a whole branch once its upper bound falls below the best score already found.
+### Full CLI time and overall speedup on eight cores
 
-The bars show median full CLI time from process startup to exit, including loading the structures. Shorter bars mean faster runs.
+![Eight inputs on one logarithmic time axis. Official DockQ divided by final BnB time gives 83.0× for 1A2K, 44.2× for dimer_dimer, 36.7× for model/native, 181.2× for 1EXB, 51.9× for 6QWN, 124.4× for 1HHO/2HHB, 3,542× for 10CZ and over 7,775× for T1219v1.](docs/assets/implementation-comparisons.png)
 
-![1A2K, one core. Official DockQ 2.1.3 took 528.55 ms, the experimental Rust port 28.86 ms and optimized exhaustive search 7.22 ms.](docs/assets/1a2k-implementation-cli.png)
+The left bracket covers **all six input pairs shipped with DockQ**, including protein, peptide and small-molecule scoring. The right bracket adds **10CZ and T1219v1** to test what happens as the chain-mapping search grows. With 40,320 candidates on 10CZ, optimized exhaustive search and BnB took almost the same time. With 3,628,800 candidates on T1219v1, BnB cut the optimized CLI time by a further **3.66×**. Blue labels give the overall speedup from official DockQ to final BnB for each input.
 
-On 1A2K, the Rust port was **18.31× faster** than official DockQ. The optimized exhaustive implementation was a further **4.00× faster** than the port.
+The final CLI was **36.7× to 181.2× faster** than DockQ 2.1.3 on these six inputs. Three inputs (dimer_dimer, model/native and 6QWN) had only one eligible chain mapping. On 1EXB, which had 576, optimizing exhaustive search reduced the median from 48.18 to 26.85 ms. BnB took 29.36 ms on the same input.
 
-![10CZ, eight cores. Optimized exhaustive search took 23.87 ms and default BnB took 23.75 ms.](docs/assets/10cz-implementation-cli.png)
+The experimental baseline disables #1–#3 and supports protein and peptide scoring. For the 1HHO/2HHB small-molecule example, only that baseline is unavailable. Both optimized modes completed the ligand calculation.
 
-On 10CZ, BnB saved **0.12 ms** over the full CLI run (1.005×).
+<details>
+<summary>Six official examples — exact timings, winning mappings and verification</summary>
 
-![T1219v1, eight cores. Optimized exhaustive search took 32.29 ms and default BnB took 9.18 ms.](docs/assets/t1219v1-implementation-cli.png)
+| Official example | DockQ (ms) | Rust baseline (ms) | + #1–#3 (ms) | + BnB (ms) | DockQ / BnB | Official GlobalDockQ | Winning model:native mapping |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 1A2K | 757.69 | 10.84 | 9.21 | 9.13 | 83.0× | 0.652911 | `BAC:ABC` |
+| dimer_dimer | 662.15 | 17.43 | 16.04 | 14.96 | 44.2× | 1.000000 | `ABLH:ABLH` |
+| model/native | 424.19 | 13.04 | 10.87 | 11.57 | 36.7× | 0.699930 | `AB:AB` |
+| 1EXB | 5,318.64 | 48.18 | 26.85 | 29.36 | 181.2× | 0.851645 | `BACDFHEG:ABDCEGFH` |
+| 6QWN | 677.75 | 14.86 | 13.09 | 13.06 | 51.9× | 0.871899 | `AF:BG` |
+| 1HHO/2HHB | 1,091.98 | N/A | 9.06 | 8.78 | 124.4× | 0.658917 | `ABDCF:ABEFG` |
 
-On T1219v1, BnB cut the full CLI time from 32.29 to 9.18 ms (**3.52× faster**). Both eight-core charts use the same time scale.
+Each example used one representative command from the [upstream test script](https://github.com/wallnerlab/DockQ/blob/75db7ab4f6b824c70d120c5f620582e164ed5479/run_test.sh). 1A2K, dimer_dimer and 1EXB used default automatic mapping. The model/native example allowed one sequence mismatch, 6QWN used `--capri_peptide`, and 1HHO/2HHB used `--small_molecule --mapping :ABEFG`.
 
-The 1A2K comparison measures the combined differences between implementations. A separate experiment switches optimizations #1–#3 on and off in all eight combinations to measure their individual effects. [Optimization timings and peak memory](#exhaustive-search-with-each-optimization-enabled-or-disabled)
+Each timing covers CLI startup, parsing both files, mapping, scoring, short text and JSON output, and process exit. Each fresh process was pinned to CPUs 0–7 (eight physical cores on one Intel Xeon Silver 4310 socket), with `--n_cpu 8` and single-threaded BLAS. After one warm-up per available setting, we ran eight rounds sequentially with warm file caches and varied the order of inputs and methods. The baseline used the experimental release build based on `dfdd52f` with #1–#3 disabled. Both optimized modes used the same release build at `1386175`, default 64-bit scoring and explicit `--search exhaustive` or `--search bnb`.
+
+All 184 timed executions completed. Every Rust result selected the official winning chain mapping and reproduced the interface order and protein interface counts. The largest absolute differences were `5.35e-07` for GlobalDockQ and `4.44e-05` across the checked interface metrics. For the two HEM interfaces and the PO4 interface, we checked the ligand identity, receptor/ligand chain assignment, interface DockQ and ligand RMSD. The largest ligand RMSD difference was `5.77e-06` Å. The release CLI reports chain assignments and ligand RMSD but omits per-atom ligand mappings from its JSON.
+
+</details>
+
+### Larger mapping searches on eight cores
+
+- **10CZ · 40,320 mappings.** Most of the gain came before BnB. The two optimized searches finished within 0.27 ms of each other. The final CLI took **20.75 ms** versus **73.50 s** for official DockQ (about **3,542×** faster on this input).
+- **T1219v1 · 3,628,800 mappings.** Both steps mattered. In the same experimental binary, enabling #1–#3 cut exhaustive time from **1.10 s to 28.39 ms (38.9×)** and peak resident memory from **446.8 to 4.39 MiB**. In the release binary, switching from exhaustive search to BnB cut the CLI time from **28.26 to 7.72 ms (3.66×)**. Official DockQ was still searching at the 60 s cutoff, giving a lower bound of **>7,775×** for the overall speedup.
+
+**Measurement.** All bars cover a fresh CLI process from startup through parsing, automatic mapping, short text and JSON output, and exit, on eight pinned physical Xeon Silver 4310 cores with warm input files. The arrow shows a lower bound. Rust bars are medians of eight runs per setting after a warm-up, with method order shuffled each round. The baseline uses the experimental build based on `dfdd52f` with #1–#3 off. The two rightmost bars use public build `1386175` with explicit search modes. As a control, we also enabled #1–#3 in the baseline binary itself. On 10CZ this reduced exhaustive time from 98.49 to 20.86 ms (4.72×) and peak resident memory from 9.48 to 8.36 MiB. [What #1–#3 change](#searching-for-a-chain-mapping)
+
+The 10CZ official time comes from one earlier completed run under the same CLI conditions. Every Rust run reproduced its winning mapping and GlobalDockQ within `1e-4`. On T1219v1 the Rust searches agreed on the optimum and mapping. Official DockQ confirmed the score of that fixed mapping within `1e-4`; its timed automatic search did not finish. [Search-phase measurements](#when-does-pruning-reduce-the-full-cli-time)
 
 ## Rust implementation of DockQ v2
 
@@ -43,6 +57,8 @@ The official three-chain 1A2K example has two eligible mappings. We ran DockQ 2.
 | Fresh CLI, automatic exhaustive mapping | 528.55 ms | 28.86 ms | 7.22 ms |
 
 On 1A2K, the Rust port scored the fixed mapping **3.46× faster than official DockQ**, and released fast-dockq was **10.71× faster than the port**. The first comparison preserves the reference scoring workflow but includes differences in numerical libraries and calling overhead. The second measures the combined effect of the released implementation. For the full CLI, the corresponding speedups were **18.31×** and **4.00×**, including startup and file parsing. All ratios use unrounded medians.
+
+A separate four-stage run on the same 1A2K input followed the reference-path port through to default BnB. Median full CLI times were **516.44 ms** (official DockQ), **29.18 ms** (reference-path Rust port), **7.08 ms** (optimized exhaustive) and **6.63 ms** (optimized BnB). That gives a **17.7×** gain at the port, another **4.12×** across the subsequent implementation changes and **77.9×** overall. With only two candidate mappings, the last step changed the median by 0.45 ms. Each stage ran eight times on one pinned core after warm-up. All four selected `BAC:ABC` and agreed on GlobalDockQ within `1e-4`.
 
 Fixed-map timing starts after imports, structure loading and mapping setup, with empty scoring caches, and ends when the interface results are returned. DockQ and released fast-dockq use the same Python API call. The experimental port times its native scoring entry point. Full CLI timing covers process startup, parsing, any worker setup, evaluation of both mappings, short text and JSON output, and exit.
 
@@ -68,7 +84,7 @@ A single call to `score_one_vs_many` loads the reference structure once. Rust wo
 | After importing the scoring API | 46.4 MiB | 11.5 MiB |
 | After scoring all ten models | 122.3 MiB | 14.4 MiB |
 
-On 2026-12-11 we used the same Python 3.12 executable and fixed-map API to score the ten 1ATN poses sequentially, with one reference load and one CPU core. Each cell is the median of five fresh processes, using the Linux process high-water mark (`VmHWM` in `/proc/self/status`). These whole-process peaks include the interpreter, imported libraries, parsed structures and scoring allocations. [Input files and Python calls](BENCHMARKS.md#scoring-10-protein-docking-models)
+Across the ten poses, fast-dockq used about **88% less peak process memory** than official DockQ. On 2026-12-11 we used the same Python 3.12 executable and fixed-map API to score the ten 1ATN poses sequentially, with one reference load and one CPU core. Each cell is the median of five fresh processes, using the Linux process high-water mark (`VmHWM` in `/proc/self/status`). These whole-process peaks include the interpreter, imported libraries, parsed structures and scoring allocations. [Input files and Python calls](BENCHMARKS.md#scoring-10-protein-docking-models)
 
 ## Searching for a chain mapping
 
