@@ -1,14 +1,16 @@
 # fast-dockq: Faster DockQ v2 scoring
 
-fast-dockq scored 10 docking models against the same 1ATN reference **about 20× faster than DockQ v2** in a Python batch with a fixed chain mapping on eight CPU cores. Across 11 validation configurations covering five official example pairs, its scores matched DockQ v2 within 0.0001.
+fast-dockq ran all six official DockQ examples **37–181× faster than DockQ v2** as a full CLI on eight CPU cores. On two larger chain-mapping searches it finished in about 20 ms and 8 ms, where DockQ v2 took 72 s on one and was still searching the other after 60 s. Across 11 validation configurations covering five official example pairs, its scores matched DockQ v2 within 0.0001.
 
 [Benchmarks](BENCHMARKS.md) · [Implementation notes and scoring fixes](FIXES.md)
 
-**Python batch timing for 10 docking models with a fixed chain mapping (1ATN, 8 CPU cores)**
+**Full CLI time on eight inputs (8 CPU cores)**
 
-![Median Python batch time for ten 1ATN models with a fixed chain mapping on eight cores. fast-dockq took 20.35 ms and DockQ 2.1.3 took 398.02 ms (about 20× faster).](docs/assets/1atn-docking-models.png)
+![Full CLI time for official DockQ 2.1.3 and fast-dockq on eight inputs. DockQ time divided by fast-dockq time is 83.0× for 1A2K, 44.2× for dimer_dimer, 36.7× for model/native, 181.2× for 1EXB, 51.9× for 6QWN, 124.4× for 1HHO/2HHB, 3,461× for 10CZ and over 7,775× for T1219v1.](docs/assets/dockq-vs-fast-dockq-cli.png)
 
-Timing starts after Python imports and includes loading and scoring the batch. Both tools ranked all ten models in the same order. [Timing method and data](BENCHMARKS.md#scoring-10-protein-docking-models)
+Each time covers a fresh process from startup through parsing, chain mapping, scoring and output. Both tools selected the same chain mapping wherever DockQ finished. 10CZ is a perturbed, relabelled eight-chain reference, and T1219v1 is a ten-chain CASP16 submission. [Timing method and data](FIXES.md#from-official-dockq-to-fast-dockq)
+
+In a Python batch with a fixed chain mapping, fast-dockq scored ten 1ATN docking models about 20× faster than DockQ v2 on eight cores. [Batch timing](BENCHMARKS.md#scoring-10-protein-docking-models)
 
 ## Install from source
 

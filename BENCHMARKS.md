@@ -127,7 +127,9 @@ OpenStructure's `chain_mapping` output maps each reference chain to a model chai
 
 ## Scoring 10 protein docking models
 
-The README figure uses a separately recorded batch experiment at commit `1386175`. With the chain mapping fixed, fast-dockq took **20.35 ms** to load and score the batch on eight cores. DockQ 2.1.3 took **398.02 ms**. The ratio of the unrounded medians was **19.56×**. Both tools ranked the ten models in the same order.
+![Median Python batch time for ten 1ATN models with a fixed chain mapping on eight cores. fast-dockq took 20.35 ms and DockQ 2.1.3 took 398.02 ms (about 20× faster).](docs/assets/1atn-docking-models.png)
+
+This batch experiment was recorded separately at commit `1386175`. With the chain mapping fixed, fast-dockq took **20.35 ms** to load and score the batch on eight cores. DockQ 2.1.3 took **398.02 ms**. The ratio of the unrounded medians was **19.56×**. Both tools ranked the ten models in the same order.
 
 | How the ten models were scored | DockQ 2.1.3 | fast-dockq at `1386175` | Speedup |
 |---|---:|---:|---:|
