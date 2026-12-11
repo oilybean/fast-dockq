@@ -176,9 +176,9 @@ To run parity checks from a fresh checkout, first prepare the pinned official im
 mkdir -p reference
 git clone https://github.com/wallnerlab/DockQ.git reference/DockQ
 git -C reference/DockQ checkout 75db7ab4f6b824c70d120c5f620582e164ed5479
-python -m pip install ./reference/DockQ maturin
+python -m pip install ./reference/DockQ
 cargo build --release
-maturin develop --release -m crates/dockq-py/Cargo.toml
+python -m pip install --force-reinstall ./crates/dockq-py
 
 python scripts/verify_parity.py
 python scripts/verify_python_api.py

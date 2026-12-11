@@ -1,65 +1,52 @@
 # Benchmarks and score agreement
 
-At commit `1386175`, fast-dockq scored ten 1ATN docking poses **19.56× faster** than DockQ 2.1.3 on eight cores using its branch-and-bound (BnB) default. On a separate set of 1,090 CASP16 models, BnB matched every winning mapping with a maximum absolute GlobalDockQ difference of `1.88e-6`. [CASP16 score agreement](#agreement-across-1090-models)
+The main comparison uses **official Python DockQ 2.1.3 and the public fast-dockq default (exact BnB, 64-bit scoring)**. Six official input pairs run with the same eight-core allocation and full CLI timing boundaries. Step-by-step Rust and search ablations are documented in [Implementation notes](FIXES.md).
 
-## Which search mode should I use?
+## Six official examples on eight cores
 
-**Keep the BnB default for routine scoring.** With no early stopping, both modes find an optimal mapping. For the fixed 1ATN batch and the two single-candidate peptide examples, the median paired time differences were under 1 ms. Use `--search exhaustive` to reproduce an exhaustive benchmark or to check a result by evaluating every candidate. On 1EXB, exhaustive search saved a median of 0.52 ms per CLI run in the paired comparison below.
+![Full CLI elapsed time for official DockQ and the public fast-dockq default on six official inputs. Lower is faster.](docs/assets/default-cli-time.png)
 
-**BnB pays off when mapping takes a substantial share of the run and branches can be skipped.** On T1219v1, mapping accounted for 75% of the exhaustive CLI time, and BnB cut the full run from 32.29 to 9.18 ms (3.52×). On 10CZ, even 40,320 candidates took just 0.58 ms to enumerate and score from the prepared table. The full CLI medians differed by only 0.12 ms. Candidate count alone gives no reliable cutoff for switching modes. [Eight-core search timings](FIXES.md#when-does-pruning-reduce-the-full-cli-time)
+![Peak sum of RSS across the CLI process and its workers on the same six inputs. Lower uses less resident memory.](docs/assets/default-cli-memory.png)
 
-## Speedup across two benchmark sessions
-
-Both sessions timed DockQ 2.1.3 and fast-dockq on the same Xeon Silver 4310 using the workload-specific protocols below. fast-dockq used 64-bit scoring in both. The rerun used public commit `1386175` with the search option omitted. Times are milliseconds. The 1ATN rows cover ten models after Python imports. The other rows cover the whole CLI invocation.
-
-| Workload | Earlier DockQ | Earlier fast-dockq | Speedup | Rerun DockQ | Rerun fast-dockq | Speedup |
+| Official input | DockQ time (ms) | fast-dockq time (ms) | Speedup | DockQ RSS (MiB) | fast-dockq RSS (MiB) | RSS reduction |
 |---|---:|---:|---:|---:|---:|---:|
-| 1ATN · 8 cores | 382.1 | 16.5 | 23.15× | 398.02 | 20.35 | **19.56×** |
-| 1ATN · 1 core | 1,069.4 | 41.5 | 25.8× | 1,056.31 | 38.69 | **27.30×** |
-| 1JMQ · up to 8 cores | 317.81 | 2.98 | 106.8× | 315.16 | 3.31 | **95.28×** |
-| 6QWN · up to 8 cores | 757.61 | 13.98 | 54.2× | 702.82 | 14.09 | **49.88×** |
-| 1EXB · up to 8 cores | 5,748.01 | 35.87 | 160.2× | 5,456.29 | 33.59 | **162.45×** |
+| 1A2K | 767.53 | 16.51 | **46.5×** | 221.72 | 5.05 | **97.7%** |
+| dimer_dimer | 696.34 | 25.50 | **27.3×** | 66.64 | 6.87 | **89.7%** |
+| model/native | 595.88 | 18.65 | **32.0×** | 60.17 | 5.37 | **91.1%** |
+| 1EXB | 6,059.17 | 40.46 | **149.8×** | 1192.06 | 10.11 | **99.2%** |
+| 6QWN | 717.11 | 21.30 | **33.7×** | 61.00 | 4.92 | **91.9%** |
+| 1HHO/2HHB | 1,138.29 | 14.78 | **77.0×** | 239.44 | 4.42 | **98.2%** |
 
-For 1ATN on eight cores, both tools took longer in the rerun. For 6QWN, fast-dockq took nearly the same time while DockQ fell from 757.61 to 702.82 ms. Both changes affect the reported speedup. The tools agreed on the 1ATN ranking and all three CLI mappings in the rerun.
+### Measurement conditions
 
-### Direct comparison of the two search modes
+The 2026-12-11 measurement used a clean checkout of public commit `fc9ae31`, built with `cargo build --release`, and official DockQ 2.1.3 with its compiled Cython kernels. The CPU was an Intel Xeon Silver 4310. Both tools were pinned to CPUs 0–7, eight physical cores on one socket, with `--n_cpu 8`. Official DockQ used Python 3.12.3, NumPy 1.26.4 and Biopython 1.88. BLAS/OpenMP thread counts were one. fast-dockq used its defaults, with no search-mode, precision, budget or certification override.
 
-We also timed fast-dockq alone, alternating exhaustive search and BnB on the same input. On the eight-core 1ATN batch the median times were **16.73 and 16.84 ms**. BnB finished first in 12 of the 20 pairs. The **3.85 ms** difference between the separate sessions above was much larger than the difference between modes in this run. Its cause remains unresolved.
+This fresh build and timing session is separate from the stage comparison in FIXES.md. Dependency versions and run-to-run variation can affect absolute times. Each available condition received one warm-up and eight timed runs. Inputs used a warm filesystem cache. Input order was shuffled and tool order alternated by round. Each timing covers fresh process startup, reading both structures, mapping, scoring, short text and JSON output, and exit. All cells report medians.
 
-| Workload | Exhaustive median (ms) | BnB median (ms) | Median paired difference, BnB − exhaustive (ms) | BnB faster |
-|---|---:|---:|---:|---:|
-| 1ATN · 8 cores | 16.73 | 16.84 | −0.09 | 12/20 |
-| 1ATN · 1 core | 55.91 | 55.09 | +0.31 | 5/20 |
-| 1JMQ · 8-core limit | 2.558 | 2.560 | −0.015 | 11/20 |
-| 6QWN · 8-core limit | 12.06 | 12.17 | +0.08 | 6/20 |
-| 1EXB · 8-core limit | 27.57 | 28.27 | +0.52 | 8/20 |
+Memory used a separate set of eight fresh runs per condition after warm-up. An observer on CPU 8 sampled `/proc` about every 1 ms, recursively summing RSS for the CLI process and its descendants at each sample. The recorded value is the highest observed sum during that run. Shared pages can be counted in more than one process, and short peaks between samples can be missed. This reports sampled process-tree resident memory. It includes Python imports and worker processes for DockQ.
 
-Each row used two warm-ups per mode followed by 20 pairs of fresh processes, reversing the order each round. Each paired difference subtracts the exhaustive time from the BnB time in that same round. Runs were pinned to CPU 0 or CPUs 0–7. The 8-core batch and CLI comparisons used the same wheel or binary (`1386175`) with explicit search modes. The 1-core fixed-map Python API has no search argument, so that row compares the default in two release builds, `1b47aba` and `1386175`, built with the same locked dependencies.
+The longest observed interval between memory samples was 10.01 ms. All measured Rust results matched the official winning chain mapping and interface order. Protein interface integer counts matched exactly, and the largest absolute difference among GlobalDockQ and checked interface metrics was `4.44e-05`, below `1e-4`. Small-molecule comparisons included interface DockQ and ligand RMSD.
 
-The 1ATN chain assignment was fixed, and each peptide had one eligible mapping. Only 1EXB offered multiple candidates (576). Both modes returned identical scores on all inputs and identical winning mappings on the three CLI cases.
+The six pairs are the official 1A2K, dimer_dimer, model/native, 1EXB, 6QWN and 1HHO/2HHB inputs. model/native used `--allowed_mismatches 1`, 6QWN used `--capri_peptide`, and 1HHO/2HHB used `--small_molecule --mapping :ABEFG`. Other cases used automatic mapping without extra scoring options.
 
 <details>
-<summary>Speedup figure from the earlier exhaustive-default session</summary>
+<summary>Reproduce the CLI workload</summary>
 
-![Earlier speedups over DockQ 2.1.3. 1ATN, 23.15×. 1JMQ, 106.8×. 6QWN, 54.2×. 1EXB, 160.2×.](docs/assets/dockq-speedup-by-workload.png)
+Prepare the pinned reference implementation and fixtures using the [README verification setup](README.md#development-and-verification). Use each tool on the same files and output options, for example on 1A2K.
 
-</details>
+```bash
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+taskset -c 0-7 .venv/bin/DockQ reference/DockQ/examples/1A2K_r_l_b.model.pdb reference/DockQ/examples/1A2K_r_l_b.pdb --n_cpu 8 --short --json dockq.json
+taskset -c 0-7 ./target/release/fast-dockq reference/DockQ/examples/1A2K_r_l_b.model.pdb reference/DockQ/examples/1A2K_r_l_b.pdb --n_cpu 8 --short --json fast.json
+```
 
-<details>
-<summary>Earlier speed benchmarks and CASP16 score validation</summary>
-
-| Workload | Reference | Result | What was checked |
-|---|---|---|---|
-| [10 docking poses, 1ATN](#scoring-10-protein-docking-models) | DockQ 2.1.3 | 23.15× on 8 cores | Same ranking, maximum DockQ difference `1.61e-8` |
-| [Two peptide examples](#peptide-scoring) | DockQ 2.1.3 CLI | 106.8× on 1JMQ and 54.2× on 6QWN | Same mapping on both inputs, score differences below `2e-8` |
-| [Nine CASP16 targets](#agreement-across-1090-models) | DockQ 2.1.3 | 1,090/1,090 public-build scores within `1e-4` | Same mapping and interface order on all 1,090 |
-| [Eight-chain mapping search, 1EXB](#recorded-full-cli-timing-on-1exb) | DockQ 2.1.3 CLI | 160.2× on the eight-thread rerun | Same winning mapping over 576 candidates |
+For timing, measure elapsed wall time through process exit without a memory observer. For memory, sample the sum across the process tree during a separate run. An individual process's maximum RSS cannot supply that simultaneous total for multiple workers.
 
 </details>
 
 ## Scoring 10 protein docking models
 
-The README figure uses the 2026-12-11 measurement at commit `1386175`. With the chain mapping fixed, fast-dockq took **20.35 ms** to load and score the batch on eight cores. DockQ 2.1.3 took **398.02 ms**. The ratio of the unrounded medians was **19.56×**. Both tools ranked the ten models in the same order.
+The README figure uses a separately recorded batch experiment at commit `1386175`. With the chain mapping fixed, fast-dockq took **20.35 ms** to load and score the batch on eight cores. DockQ 2.1.3 took **398.02 ms**. The ratio of the unrounded medians was **19.56×**. Both tools ranked the ten models in the same order.
 
 | How the ten models were scored | DockQ 2.1.3 | fast-dockq at `1386175` | Speedup |
 |---|---:|---:|---:|
@@ -162,21 +149,6 @@ done
 
 </details>
 
-## Peptide scoring
-
-In the earlier exhaustive-default session, both CLIs used `--capri_peptide --short --n_cpu 8` on the Xeon Silver 4310. Each time is the median of five fresh CLI invocations after one warm-up, with alternating tool order on 2026-12-11. The timings include startup, file parsing and scoring. Eight is the CLI worker limit. A single mapping candidate can use fewer workers.
-
-| Peptide scoring | 1JMQ · 10 residues | 6QWN · 47 residues |
-|---|---:|---:|
-| DockQ 2.1.3 time | 317.81 ms | 757.61 ms |
-| fast-dockq time | 2.98 ms | 13.98 ms |
-| Speedup | 106.8× | 54.2× |
-| Winning mapping (both tools) | `AP:AP` | `AF:BG` |
-| DockQ score (rounded) | 0.853 | 0.872 |
-| Absolute score difference | `8.36e-10` | `1.46e-8` |
-
-For 1JMQ we scored NMR conformer 2 against conformer 1. For 6QWN we scored assembly 1 against assembly 2 using the files distributed with DockQ. [1JMQ NMR ensemble](https://www.rcsb.org/structure/1JMQ) · [DockQ example inputs](https://github.com/wallnerlab/DockQ/tree/75db7ab4f6b824c70d120c5f620582e164ed5479/examples)
-
 ## CASP16 submissions
 
 ### Agreement across 1,090 models
@@ -197,7 +169,7 @@ Both tools assigned every model to the same score band at GlobalDockQ thresholds
 
 ## Score agreement with DockQ v2.1.3
 
-All **11 reference cases** passed the numerical JSON checks. The winning chain mapping, interface order and integer counts matched exactly. Across GlobalDockQ and the per-interface metrics (DockQ, iRMSD, LRMSD, fnat, fnonnat and F1), the largest absolute difference was **`4.44e-5`**, below the `1e-4` test tolerance. [Parity checks](scripts/verify_parity.py)
+All **11 validation configurations across five official input pairs** passed the numerical JSON checks. The winning chain mapping, interface order and integer counts matched exactly. Across GlobalDockQ and the per-interface metrics (DockQ, iRMSD, LRMSD, fnat, fnonnat and F1), the largest absolute difference was **`4.44e-5`**, below the `1e-4` test tolerance. [Parity checks](scripts/verify_parity.py)
 
 The three-decimal CLI text comparison against the upstream fixtures differs on one ligand RMSD value in three 1EXB cases. For interface FH:EG, default mode prints 0.001 and the fixtures print 0.000.
 
@@ -217,32 +189,5 @@ The three-decimal CLI text comparison against the upstream fixtures differs on o
 | `1EXB` PDB `--mapping DH:AE` | `DH:AE` | 1 | `1.33e-05` |
 | `1EXB` mmCIF.gz `--mapping DH:AE` | `DH:AE` | 1 | `1.33e-05` |
 | `6qwn` mmCIF.gz `--capri_peptide` | `AF:BG` | 1 | `1.57e-06` |
-
-</details>
-
-## Recorded full-CLI timing on 1EXB
-
-The eight-chain 1EXB example searches 576 candidate mappings. Each timing includes CLI startup, structure loading and exhaustive mapping. The winning mapping was `BACDFHEG:ABDCEGFH`, with mean DockQ 0.852 over 16 interfaces.
-
-| Measurement | DockQ 2.1.3 | fast-dockq | Speedup |
-|---|---:|---:|---:|
-| 2026-12-11 rerun, eight threads | 5,748.01 ms | 35.87 ms | 160.2× |
-
-The CLI benchmark takes the best of two DockQ runs and the median of three timed fast-dockq runs after warm-up for this case. [CLI timing script](scripts/benchmark.sh)
-
-<details>
-<summary>Run the CLI parity checks and reproduce the 1EXB timing</summary>
-
-From a fresh checkout with Rust and Python 3.12 installed, run the following commands. On public commit `1386175`, the CLI script uses the current BnB default in its `1EXB (8 chains, 576 combos, PDB)` row. To reproduce the earlier exhaustive search protocol, pass `--search exhaustive` to the fast-dockq warm-up and timed invocations.
-
-```bash
-git clone https://github.com/wallnerlab/DockQ.git reference/DockQ
-git -C reference/DockQ checkout 75db7ab4f6b824c70d120c5f620582e164ed5479
-python3.12 -m venv .venv
-.venv/bin/python -m pip install ./reference/DockQ
-cargo build --release
-python3 scripts/verify_parity.py
-bash scripts/benchmark.sh
-```
 
 </details>
