@@ -4,64 +4,9 @@ The main comparison uses **official Python DockQ 2.1.3 and the public fast-dockq
 
 ## Six official examples on eight cores
 
-### Full CLI time with OpenStructure
+The time figure and table use the **same official DockQ and final BnB runs as the first figure in [FIXES.md](FIXES.md#from-official-dockq-to-fast-dockq)**. The memory columns come from a separate measurement session.
 
-![Full CLI time for DockQ, OpenStructure using QS mapping, and fast-dockq on the six official inputs. OpenStructure is N/A on the small-molecule input.](docs/assets/default-cli-qs-time.png)
-
-In a separate paired run on 2026-12-12, we measured all three CLIs on the same inputs. OpenStructure 2.12.0 scored DockQ after selecting chains by QS-score. On the five protein or peptide inputs, OpenStructure's median CLI time was **76.8–147.1×** that of fast-dockq v0.1.0. The 1HHO/2HHB workload includes small-molecule scoring, so the OpenStructure protein DockQ pipeline has no comparable entry. [OpenStructure CLI documentation](https://openstructure.org/docs/2.12/actions/#comparing-two-structures)
-
-<details>
-<summary>Timings, verification, and commands for the three-tool run</summary>
-
-| Input | DockQ (ms) | OpenStructure (ms) | fast-dockq (ms) | OpenStructure / fast-dockq |
-|---|---:|---:|---:|---:|
-| 1A2K | 692.23 | 1,124.74 | 9.64 | **116.7×** |
-| dimer_dimer | 621.35 | 1,694.78 | 14.31 | **118.4×** |
-| model/native | 526.73 | 1,142.06 | 12.75 | **89.6×** |
-| 1EXB | 5,128.19 | 3,933.79 | 26.75 | **147.1×** |
-| 6QWN | 637.80 | 949.25 | 12.37 | **76.8×** |
-| 1HHO/2HHB | 1,061.26 | N/A | 10.15 | N/A |
-
-Each setting had one warm-up and eight fresh CLI runs in varied tool order. The timer was pinned to CPUs 0–7, eight physical cores on one Intel Xeon Silver 4310 socket. Timings include process startup, parsing warm inputs, chain mapping, scoring, and output. DockQ 2.1.3 and fast-dockq at `d70c5c5` were both called with `--n_cpu 8`. fast-dockq used 64-bit scoring and BnB, with eight Rayon threads. Numerical library thread pools were set to one for all tools. The three tools shared the CPU allocation and used their own CLI execution models.
-
-DockQ and fast-dockq selected identical mappings on all six inputs, with GlobalDockQ differences below `1e-4`. On the five OpenStructure inputs, all tools scored the same number of interfaces and their global scores agreed to three decimals. OpenStructure selected the same mapping with `--qs-score` and `--dockq` on these inputs. Its assignment differed from DockQ on 1EXB.
-
-Use the DockQ and fast-dockq invocations under [Measurement conditions](#measurement-conditions). The corresponding OpenStructure command for 1A2K is below.
-
-```bash
-export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
-taskset -c 0-7 ost compare-structures \
-  -m reference/DockQ/examples/1A2K_r_l_b.model.pdb \
-  -r reference/DockQ/examples/1A2K_r_l_b.pdb \
-  --dockq --fault-tolerant -o ost.json
-```
-
-Use `--dockq-capri-peptide` for the 6QWN peptide example.
-
-</details>
-
-### Peak memory with OpenStructure
-
-![Sampled peak sum of RSS across each CLI process tree for DockQ, OpenStructure and fast-dockq on the six official inputs. Shared pages may be counted repeatedly. OpenStructure is N/A on the small-molecule input. Medians of eight runs.](docs/assets/default-cli-qs-memory.png)
-
-A second 2026-12-12 session measured peak resident memory for the same three CLIs. OpenStructure's peak was **148.9–213.3 MiB** on the five inputs it scores, **21–31×** the fast-dockq peak. DockQ used less memory than OpenStructure on three inputs and more on 1A2K and 1EXB, where its worker processes are counted together.
-
-| Input | DockQ RSS (MiB) | OpenStructure RSS (MiB) | fast-dockq RSS (MiB) | OpenStructure / fast-dockq |
-|---|---:|---:|---:|---:|
-| 1A2K | 221.79 | 150.67 | 4.93 | **30.6×** |
-| dimer_dimer | 66.88 | 167.76 | 6.88 | **24.4×** |
-| model/native | 60.38 | 158.71 | 5.35 | **29.6×** |
-| 1EXB | 1,191.75 | 213.29 | 10.08 | **21.2×** |
-| 6QWN | 61.25 | 148.88 | 4.91 | **30.3×** |
-| 1HHO/2HHB | 240.11 | N/A | 4.33 | N/A |
-
-This session used the sampler described under [Measurement conditions](#measurement-conditions): an observer on a separate core summed RSS over the CLI process and its descendants about every 1 ms, and each cell is the median of eight per-run peaks after one warm-up. Tool order rotated and input order was shuffled between rounds. The commands, options and thread settings were those of the three-tool timing run, with fast-dockq built from `5c16c2e`, whose source matches v0.1.0. The longest interval between samples was 14.00 ms. Every fast-dockq run reproduced DockQ's mapping with GlobalDockQ within `1e-4`, and OpenStructure returned the same assignment in every run of an input.
-
-Another user occupied CPU 3 during this session, so the tools were pinned to CPUs 0–2, 4 and 8–11, eight physical cores on the same socket, with the observer on CPU 6. The DockQ and fast-dockq medians are within 0.7 MiB of the 2026-12-11 values below. Most of OpenStructure's resident memory is its Python runtime and libraries, so these figures describe the CLI and not the QS mapping algorithm.
-
-### Time and memory in the original DockQ comparison
-
-The [original two-tool timing figure](docs/assets/default-cli-time.png) and the time columns below use the **same official DockQ and final BnB runs as the first figure in [FIXES.md](FIXES.md#from-official-dockq-to-fast-dockq)**. The memory columns come from a separate measurement session.
+![Full CLI elapsed time for official DockQ and the public fast-dockq default on six official inputs. Lower is faster.](docs/assets/default-cli-time.png)
 
 ![Sampled peak sum of RSS across the CLI process and its workers on six inputs. Shared pages may be counted repeatedly. Medians of eight runs.](docs/assets/default-cli-memory.png)
 
@@ -101,32 +46,57 @@ For the shared timing protocol, apply CPU affinity to the timer first, then meas
 
 </details>
 
-## Larger mapping searches with OpenStructure
+## Comparison with OpenStructure
 
-![Full CLI time for DockQ, OpenStructure using QS mapping, and fast-dockq using BnB on 10CZ and T1219v1. DockQ was still searching T1219v1 at the 60 s cutoff.](docs/assets/large-search-qs-time.png)
+![Full CLI time for DockQ, OpenStructure using QS mapping, and fast-dockq on the six official inputs and on 10CZ and T1219v1. OpenStructure is N/A on the small-molecule input. DockQ was still searching T1219v1 at the 60 s cutoff.](docs/assets/default-cli-qs-time.png)
 
-The six official inputs have at most 576 candidate mappings. On 2026-12-12 we repeated the OpenStructure comparison on the two larger searches from [FIXES.md](FIXES.md#from-official-dockq-to-fast-dockq), one model per input. All tools received the same files and eight cores. OpenStructure 2.12.0 selected chains by QS-score and then scored DockQ. fast-dockq searched for the DockQ optimum with BnB. DockQ 2.1.3 enumerated every candidate mapping. It needed 71.8 s on 10CZ and was still searching T1219v1 when stopped at 60 s.
+On 2026-12-12 we measured all three CLIs on the six official inputs and on the two larger mapping searches from [FIXES.md](FIXES.md#from-official-dockq-to-fast-dockq), with the same files and eight cores for every tool. OpenStructure 2.12.0 selected chains by QS-score and then scored DockQ. fast-dockq v0.1.0 searched for the DockQ optimum with BnB. On the seven inputs OpenStructure scores, its median CLI time was **76.8–275.3×** that of fast-dockq. The 1HHO/2HHB workload includes small-molecule scoring, so the OpenStructure protein DockQ pipeline has no comparable entry. [OpenStructure CLI documentation](https://openstructure.org/docs/2.12/actions/#comparing-two-structures)
 
-| Input | Candidate mappings | DockQ (ms) | OpenStructure QS + DockQ (ms) | fast-dockq BnB + DockQ (ms) | DockQ / fast-dockq | OpenStructure / fast-dockq |
+| Input | Candidate mappings | DockQ (ms) | OpenStructure (ms) | fast-dockq (ms) | DockQ / fast-dockq | OpenStructure / fast-dockq |
 |---|---:|---:|---:|---:|---:|---:|
+| 1A2K | 2 | 692.23 | 1,124.74 | 9.64 | **71.8×** | **116.7×** |
+| dimer_dimer | 1 | 621.35 | 1,694.78 | 14.31 | **43.4×** | **118.4×** |
+| model/native | 1 | 526.73 | 1,142.06 | 12.75 | **41.3×** | **89.6×** |
+| 1EXB | 576 | 5,128.19 | 3,933.79 | 26.75 | **191.7×** | **147.1×** |
+| 6QWN | 1 | 637.80 | 949.25 | 12.37 | **51.6×** | **76.8×** |
+| 1HHO/2HHB | 2 | 1,061.26 | N/A | 10.15 | **104.6×** | N/A |
 | 10CZ | 40,320 | 71,814.36 | 5,180.63 | 18.82 | **3,816×** | **275.3×** |
 | T1219v1 | 3,628,800 | >60,000 | 1,851.16 | 9.45 | >6,349× | **195.9×** |
 
-We then passed each QS assignment to fast-dockq as a fixed `--mapping`, so both assignments were scored by the same DockQ scorer over the same native interfaces.
+The six official inputs have at most 576 candidate mappings. DockQ 2.1.3 enumerates every candidate, so it needed 71.8 s on 10CZ and was still searching T1219v1 when stopped at 60 s. The six-input rows and the two larger rows come from separate sessions on the same day.
+
+For 10CZ and T1219v1 we passed each QS assignment to fast-dockq as a fixed `--mapping`, so both assignments were scored by the same DockQ scorer over the same native interfaces.
 
 | Input | Native interfaces | QS assignment (model:native) | GlobalDockQ with QS assignment | GlobalDockQ at BnB optimum | Loss |
 |---|---:|---|---:|---:|---:|
 | 10CZ | 18 | `EBHCGAFD:ABCDEFGH` | 0.5873856053 | 0.5873856053 | 0 |
 | T1219v1 | 21 | `GDCBFEAJHI:ABCDEFGHIJ` | 0.5919642373 | 0.5919642373 | 0 |
 
-On both inputs the QS assignment was the DockQ-optimal assignment, so the two pipelines differ here in time and not in score. OpenStructure's own average DockQ, 0.588 and 0.592, agrees to three decimals. These are two models. The [CASP16 comparison](#dockq-scores-with-qs-based-mapping) measures how often the QS assignment loses DockQ.
+On both inputs the QS assignment was the DockQ-optimal assignment, so OpenStructure and fast-dockq differ here in time and not in score. OpenStructure's own average DockQ, 0.588 and 0.592, agrees to three decimals. These are two models. The [CASP16 comparison](#dockq-scores-with-qs-based-mapping) measures how often the QS assignment loses DockQ.
 
 <details>
-<summary>Measurement conditions and individual runs</summary>
+<summary>Measurement conditions, verification, and commands</summary>
 
-OpenStructure and fast-dockq times are medians of eight fresh CLI runs after one warm-up, with tool and input order alternating between rounds. The timer was pinned first, and each time runs from immediately before spawning the CLI to process exit. It includes startup, parsing warm inputs, chain mapping, scoring, and JSON output. fast-dockq was a release build of `5c16c2e`, whose source matches v0.1.0, with 64-bit scoring, `--n_cpu 8 --search bnb` and eight Rayon threads. Numerical library thread pools were set to one. Every fast-dockq run reported an exact optimum, and every run of each tool returned the same assignment.
+**Six official inputs.** Each setting had one warm-up and eight fresh CLI runs in varied tool order. The timer was pinned to CPUs 0–7, eight physical cores on one Intel Xeon Silver 4310 socket. Timings include process startup, parsing warm inputs, chain mapping, scoring, and output. DockQ 2.1.3 and fast-dockq at `d70c5c5` were both called with `--n_cpu 8`. fast-dockq used 64-bit scoring and BnB, with eight Rayon threads. Numerical library thread pools were set to one for all tools. The three tools shared the CPU allocation and used their own CLI execution models.
 
-The machine was the shared Intel Xeon Silver 4310 server used above. Other users occupied CPUs 5 and 6 during this session, so the timer was pinned to CPUs 0–4, 7, 10 and 11, eight physical cores on the same socket. The other measurements in this file used CPUs 0–7.
+DockQ and fast-dockq selected identical mappings on all six inputs, with GlobalDockQ differences below `1e-4`. On the five OpenStructure inputs, all tools scored the same number of interfaces and their global scores agreed to three decimals. OpenStructure selected the same mapping with `--qs-score` and `--dockq` on these inputs. Its assignment differed from DockQ on 1EXB.
+
+For the six official inputs, use the DockQ and fast-dockq invocations under [Measurement conditions](#measurement-conditions). The corresponding OpenStructure command for 1A2K is below.
+
+```bash
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+taskset -c 0-7 ost compare-structures \
+  -m reference/DockQ/examples/1A2K_r_l_b.model.pdb \
+  -r reference/DockQ/examples/1A2K_r_l_b.pdb \
+  --dockq --fault-tolerant -o ost.json
+```
+
+Use `--dockq-capri-peptide` for the 6QWN peptide example.
+
+
+**10CZ and T1219v1.** OpenStructure and fast-dockq times are medians of eight fresh CLI runs after one warm-up, with tool and input order alternating between rounds. The timer was pinned first, and each time runs from immediately before spawning the CLI to process exit. It includes startup, parsing warm inputs, chain mapping, scoring, and JSON output. fast-dockq was a release build of `5c16c2e`, whose source matches v0.1.0, with 64-bit scoring, `--n_cpu 8 --search bnb` and eight Rayon threads. Numerical library thread pools were set to one. Every fast-dockq run reported an exact optimum, and every run of each tool returned the same assignment.
+
+The machine was the same shared Intel Xeon Silver 4310 server. Other users occupied CPUs 5 and 6 during this session, so the timer was pinned to CPUs 0–4, 7, 10 and 11, eight physical cores on the same socket. The six-input run used CPUs 0–7.
 
 DockQ was timed in a follow-up session the same day with `--n_cpu 8 --short --json`, pinned to CPUs 2–4, 6–8, 10 and 11 because CPU 1 was occupied. The 10CZ value is the median of three runs without a warm-up, since each run takes over a minute. All three selected the fast-dockq mapping, with GlobalDockQ within `1e-4`. The T1219v1 run was stopped after 60 s, so its ratio is a lower bound.
 
