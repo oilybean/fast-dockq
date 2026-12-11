@@ -149,4 +149,5 @@ cargo test
 cargo fmt --manifest-path crates/dockq-py/Cargo.toml -- --check
 cargo check --manifest-path crates/dockq-py/Cargo.toml
 python3 scripts/verify_parity.py          # 11/11 official DockQ v2 cases
+.venv/bin/python scripts/verify_python_api.py  # Python API, DockQ compatibility, and batch results
 ```
