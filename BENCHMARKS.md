@@ -292,6 +292,28 @@ We timed eight models per target, 72 in total. All tools for a given model ran o
 
 The three time columns are medians of the eight model times for each target. The final column divides the QS + DockQ time by the fast-dockq time for each model, then takes the median of those ratios. The QS-score CLI column includes the QS score and its output. The QS + DockQ column measures the OpenStructure pipeline that returns DockQ.
 
+### Scoring many models in one process
+
+The CLI times above start a new process for every model. To separate startup from scoring, on 2026-12-12 we scored 24 submissions per target in a single process with each tool and compared that with 24 separate CLI runs. All runs were pinned to one core.
+
+| 24 models on one core | `T1235o` (s) | `H1236` (s) |
+|---|---:|---:|
+| OpenStructure CLI, one process per model | 41.31 | 120.05 |
+| OpenStructure Python API, one process | 31.09 | 117.94 |
+| fast-dockq CLI, one process per model | 0.320 | 0.876 |
+| `fast-dockq batch`, one process | 0.215 | 0.625 |
+| OpenStructure / fast-dockq, CLI per model | **129×** | **137×** |
+| OpenStructure / fast-dockq, one process each | **145×** | **189×** |
+
+Removing startup did not narrow the gap. On `T1235o`, OpenStructure saved about 0.43 s per model in one process, and fast-dockq's batch mode also saved its own startup and reference parsing. On `H1236`, OpenStructure's time per model rose from 4.2 s to 5.2 s over the course of the single process, so batching saved little there. We did not investigate that drift, and the `T1235o` column is the safer reference.
+
+<details>
+<summary>How the single-process runs were made</summary>
+
+Models were sampled at an even stride from the sorted submission IDs. OpenStructure 2.12.0 loaded the reference once with `PDBPrep`, then for each model built a `Scorer` with default settings and read the DockQ results that `compare-structures --dockq` writes. Its chain assignments matched the per-model CLI runs for every model. fast-dockq at `5c16c2e`, whose source matches v0.1.0, ran `fast-dockq batch --native ... --models_from ... --n_cpu 1 --search bnb`. Times cover the whole process, including imports and reading all structures from a warm file cache. OpenStructure values are medians of two repeats and fast-dockq values are medians of six, with numerical library thread pools set to one. With `--n_cpu 8` the fast-dockq batch took 0.049 s and 0.133 s. OpenStructure can also be run as several processes, so those eight-core times are not compared with it.
+
+</details>
+
 ## Score agreement with DockQ v2.1.3
 
 All **11 validation configurations across five official input pairs** passed the numerical JSON checks. The winning chain mapping, interface order and integer counts matched exactly. Across GlobalDockQ and the per-interface metrics (DockQ, iRMSD, LRMSD, fnat, fnonnat and F1), the largest absolute difference was **`4.44e-5`**, below the `1e-4` test tolerance. [Parity checks](scripts/verify_parity.py)
