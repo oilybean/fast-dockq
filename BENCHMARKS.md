@@ -8,9 +8,24 @@ All measurements below were recorded on the same machine:
 
 ## Scoring 10 protein docking models
 
-![Ten HADDOCK models of the 1ATN protein dimer, scored on one core: fast-dockq was 25.8× faster using the same Python calls.](docs/assets/1atn-docking-models.png)
+![Elapsed time for ten 1ATN models on eight CPU cores: fast-dockq 16.5 ms, DockQ 2.1.3 382.1 ms (23.15× faster).](docs/assets/1atn-docking-models.png)
 
-On 2026-12-11 we scored all ten HADDOCK poses in the DeepRank-GNN 1ATN example against its supplied actin–DNase I reference. Each pose has a different set of atomic coordinates. The two libraries ran identical fixed-map Python calls (A→A, B→B), with one native load per batch. [Pinned models and reference](https://github.com/DeepRank/Deeprank-GNN/tree/544ee2b98a1d784047c25f4014f09a1effcdbcec/example/data) · [Experimental structure](https://www.rcsb.org/structure/1ATN)
+On 2026-12-11 we scored the ten HADDOCK poses in the DeepRank-GNN 1ATN example against the supplied actin–DNase I reference, using the fixed chain mapping A→A, B→B. [Pinned models and reference](https://github.com/DeepRank/Deeprank-GNN/tree/544ee2b98a1d784047c25f4014f09a1effcdbcec/example/data) · [Experimental structure](https://www.rcsb.org/structure/1ATN)
+
+### Eight-core parallel batch
+
+| Tool | Median time for 10 models | Five timed batches (ms, in run order) |
+|---|---:|---|
+| DockQ 2.1.3, 8 processes | 382.1 ms | 385.1, 381.0, 382.4, 382.1, 368.0 |
+| fast-dockq, 8 threads | 16.5 ms | 15.3, 18.4, 20.3, 16.2, 16.5 |
+
+The ratio of the unrounded medians was **23.15×**. Both tools ranked the ten models identically. The maximum absolute difference between corresponding DockQ scores was 1.61e-08.
+
+We pinned both tools to the same eight cores with `taskset -c 0-7`. DockQ loaded the reference once before forking eight Python workers. The pool distributed the ten model paths with `chunksize=1`, and each worker loaded its assigned models and called `run_on_all_native_interfaces`. fast-dockq called `score_one_vs_many("1ATN.pdb", paths, mapping="AB:AB", n_cpu=8)`. We set Rayon to eight threads and OpenBLAS, OpenMP and MKL to one thread each. Each timed batch included worker setup, reference and model loading, scoring and return of results. Each ran in a fresh Python process with imports complete before timing. After one warm-up per tool, we alternated tool order for five paired runs.
+
+### Single-core sequential batch
+
+Both tools scored the same ten poses using identical fixed-map Python calls, loading the reference once per batch.
 
 | Tool | Median time for 10 models | Five timed batches (ms, in run order) |
 |---|---:|---|

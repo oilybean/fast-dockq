@@ -2,11 +2,11 @@
 
 fast-dockq scores predicted complexes against experimental structures. Across 11 reference cases, its scores matched DockQ v2 within 0.0001.
 
-**Time to score 10 docking models against one experimental structure (1ATN)**
+**Time to score 10 docking models against one reference structure (1ATN) on 8 CPU cores**
 
-![Time to score 10 docking models on one core: fast-dockq 41.5 ms, DockQ 2.1.3 1.069 s (25.8× faster).](docs/assets/1atn-docking-models.png)
+![Elapsed time for ten 1ATN models on eight CPU cores: fast-dockq 16.5 ms, DockQ 2.1.3 382.1 ms (23.15× faster).](docs/assets/1atn-docking-models.png)
 
-On one CPU core, fast-dockq scored the batch **25.8× faster** and ranked all ten models in the same order as DockQ 2.1.3. [Timing method and data](BENCHMARKS.md#scoring-10-protein-docking-models)
+fast-dockq scored the batch **23.15× faster** than DockQ 2.1.3. Both tools ranked all ten models in the same order. [Timing method and data](BENCHMARKS.md#scoring-10-protein-docking-models)
 
 ## Python quick start
 
