@@ -12,9 +12,17 @@ Each time covers a fresh process from startup through parsing, chain mapping, sc
 
 In a Python batch with a fixed chain mapping, fast-dockq scored ten 1ATN docking models about 20× faster than DockQ v2 on eight cores. [Batch timing](https://github.com/oilybean/fast-dockq/blob/main/BENCHMARKS.md#scoring-10-protein-docking-models)
 
-## Install from source
+## Install
 
-You need Python 3.9 or later, Rust and Cargo, and Git. The shell examples below use Bash on Linux or macOS. Run subsequent commands from the repository root with the virtual environment active.
+```bash
+python -m pip install fast-dockq
+```
+
+This installs the `fast_dockq` Python package and the `fast-dockq` command. You need Python 3.9 or later. Prebuilt wheels cover Linux (x86_64 and aarch64), macOS (Intel and Apple silicon) and Windows (x64). On other platforms pip builds from source, which needs Rust and Cargo.
+
+### Install from source
+
+Build from a checkout to get the native CLI binary or to run the parity checks. You need Python 3.9 or later, Rust and Cargo, and Git. The shell examples below use Bash on Linux or macOS. Run the source-build commands in later sections from the repository root with the virtual environment active.
 
 ```bash
 git clone https://github.com/oilybean/fast-dockq.git
@@ -23,8 +31,6 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install .
 ```
-
-The package name is `fast-dockq` and the Python import is `fast_dockq`.
 
 ## Python quick start
 
@@ -85,7 +91,7 @@ Installing the Python package also installs a `fast-dockq` command with the same
 fast-dockq example_inputs/1A2K_r_l_b.model.pdb example_inputs/1A2K_r_l_b.pdb --n_cpu 8 --short --json result.json
 ```
 
-That command starts a Python interpreter before it reaches the Rust code. For the shortest start-up time, which is what the CLI timings in this README measure, build the native binary and call it directly.
+That command starts a Python interpreter before it reaches the Rust code. For the shortest start-up time, which is what the CLI timings in this README measure, build the native binary from a source checkout and call it directly.
 
 ```bash
 cargo build --release
