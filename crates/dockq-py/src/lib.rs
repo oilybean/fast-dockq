@@ -1,3 +1,6 @@
+// pyo3 0.23 generates a module named after each #[pyfunction], including `load_PDB`.
+#![allow(non_snake_case)]
+
 use dockq_core::batch::{score_one_vs_many as core_one_vs_many, score_pairs as core_pairs, BatchOutcome};
 use dockq_core::chainmap::{run_dockq, DockQConfig, DockQReport, ParsedMapping, SearchMode};
 use dockq_core::evaluate_files;
@@ -376,6 +379,12 @@ fn score_pairs<'py>(
     Ok(list)
 }
 
+/// Runs the `fast-dockq` CLI on `argv` and returns its exit status.
+#[pyfunction]
+fn _cli_main(py: Python<'_>, argv: Vec<std::ffi::OsString>) -> u8 {
+    py.allow_threads(|| dockq_cli::run(argv))
+}
+
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add(
@@ -388,5 +397,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(score, m)?)?;
     m.add_function(wrap_pyfunction!(score_one_vs_many, m)?)?;
     m.add_function(wrap_pyfunction!(score_pairs, m)?)?;
+    m.add_function(wrap_pyfunction!(_cli_main, m)?)?;
     Ok(())
 }

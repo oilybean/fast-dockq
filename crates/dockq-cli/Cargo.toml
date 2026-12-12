@@ -1,12 +1,11 @@
 [package]
 name = "dockq-cli"
-default-run = "fast-dockq"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "dockq-chainmap"
+name = "fast-dockq"
 path = "src/main.rs"
 
 [dependencies]

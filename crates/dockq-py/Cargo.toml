@@ -1,13 +1,14 @@
 [package]
 name = "dockq-py"
-version = "0.1.0"
-edition = "2021"
-license = "MIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 
 [lib]
-name = "dockq_chainmap"
+name = "fast_dockq"
 crate-type = ["cdylib"]
 
 [dependencies]
+dockq-cli = { path = "../dockq-cli" }
 dockq-core = { path = "../dockq-core" }
-pyo3 = { version = "0.23", features = ["extension-module"] }
+pyo3 = { version = "0.23", features = ["abi3-py39"] }

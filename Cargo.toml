@@ -3,9 +3,12 @@ resolver = "2"
 members = [
     "crates/dockq-core",
     "crates/dockq-cli",
-]
-exclude = [
     "crates/dockq-py",
+]
+# The Python extension is built by maturin, so plain `cargo build` skips it.
+default-members = [
+    "crates/dockq-core",
+    "crates/dockq-cli",
 ]
 
 [workspace.package]

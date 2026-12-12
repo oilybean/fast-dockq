@@ -2,15 +2,15 @@
 
 fast-dockq ran all six official DockQ examples **37–181× faster than DockQ v2** as a full CLI on eight CPU cores. On two larger chain-mapping searches it finished in about 20 ms and 8 ms, where DockQ v2 took 72 s on one and was still searching the other after 60 s. Across 11 validation configurations covering five official example pairs, its scores matched DockQ v2 within 0.0001.
 
-[Benchmarks](BENCHMARKS.md) · [Implementation notes and scoring fixes](FIXES.md)
+[Benchmarks](https://github.com/oilybean/fast-dockq/blob/main/BENCHMARKS.md) · [Implementation notes and scoring fixes](https://github.com/oilybean/fast-dockq/blob/main/FIXES.md)
 
 **Full CLI time on eight inputs (8 CPU cores)**
 
-![Full CLI time for official DockQ 2.1.3 and fast-dockq on eight inputs. DockQ time divided by fast-dockq time is 83.0× for 1A2K, 44.2× for dimer_dimer, 36.7× for model/native, 181.2× for 1EXB, 51.9× for 6QWN, 124.4× for 1HHO/2HHB, 3,461× for 10CZ and over 7,775× for T1219v1.](docs/assets/dockq-vs-fast-dockq-cli.png)
+![Full CLI time for official DockQ 2.1.3 and fast-dockq on eight inputs. DockQ time divided by fast-dockq time is 83.0× for 1A2K, 44.2× for dimer_dimer, 36.7× for model/native, 181.2× for 1EXB, 51.9× for 6QWN, 124.4× for 1HHO/2HHB, 3,461× for 10CZ and over 7,775× for T1219v1.](https://raw.githubusercontent.com/oilybean/fast-dockq/main/docs/assets/dockq-vs-fast-dockq-cli.png)
 
-Each time covers a fresh process from startup through parsing, chain mapping, scoring and output. Both tools selected the same chain mapping wherever DockQ finished. 10CZ is a perturbed, relabelled eight-chain reference, and T1219v1 is a ten-chain CASP16 submission. [Timing method and data](FIXES.md#from-official-dockq-to-fast-dockq)
+Each time covers a fresh process from startup through parsing, chain mapping, scoring and output. Both tools selected the same chain mapping wherever DockQ finished. 10CZ is a perturbed, relabelled eight-chain reference, and T1219v1 is a ten-chain CASP16 submission. [Timing method and data](https://github.com/oilybean/fast-dockq/blob/main/FIXES.md#from-official-dockq-to-fast-dockq)
 
-In a Python batch with a fixed chain mapping, fast-dockq scored ten 1ATN docking models about 20× faster than DockQ v2 on eight cores. [Batch timing](BENCHMARKS.md#scoring-10-protein-docking-models)
+In a Python batch with a fixed chain mapping, fast-dockq scored ten 1ATN docking models about 20× faster than DockQ v2 on eight cores. [Batch timing](https://github.com/oilybean/fast-dockq/blob/main/BENCHMARKS.md#scoring-10-protein-docking-models)
 
 ## Install from source
 
@@ -21,7 +21,7 @@ git clone https://github.com/oilybean/fast-dockq.git
 cd fast-dockq
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install ./crates/dockq-py
+python -m pip install .
 ```
 
 The package name is `fast-dockq` and the Python import is `fast_dockq`.
@@ -75,11 +75,17 @@ print(f"{interfaces['AB']['DockQ']:.5f}")
 
 In `chain_map`, each key is a native chain and its value is the corresponding model chain. `total` is the sum of interface DockQ scores. For automatic mapping with DockQ's JSON fields, use `fast_dockq.DockQ.score(model_path, native_path)` and serialize the result with `json.dump`.
 
-The compatible loader returns a Rust-backed structure with `chain_ids` and `path`. Scripts that traverse Bio.PDB atoms or residues still need the upstream loader. Existing imports from `exact_dockq` and `dockq_chainmap` also remain supported.
+The compatible loader returns a Rust-backed structure with `chain_ids` and `path`. Scripts that traverse Bio.PDB atoms or residues still need the upstream loader.
 
 ## Command-line quick start
 
-Build the CLI and run the same downloaded example.
+Installing the Python package also installs a `fast-dockq` command with the same options. Run it on the downloaded example.
+
+```bash
+fast-dockq example_inputs/1A2K_r_l_b.model.pdb example_inputs/1A2K_r_l_b.pdb --n_cpu 8 --short --json result.json
+```
+
+That command starts a Python interpreter before it reaches the Rust code. For the shortest start-up time, which is what the CLI timings in this README measure, build the native binary and call it directly.
 
 ```bash
 cargo build --release
@@ -92,7 +98,7 @@ The first output line is followed by one line per interface.
 Total DockQ over 3 native interfaces: 0.653 with BAC:ABC model:native mapping
 ```
 
-Read the mapping column by column. Model chain B maps to native chain A, model A to native B, and model C to native C. Automatic mapping uses exact branch and bound (BnB) by default. The CLI is also built as `exact-dockq` and `dockq-chainmap`.
+Read the mapping column by column. Model chain B maps to native chain A, model A to native B, and model C to native C. Automatic mapping uses exact branch and bound (BnB) by default.
 
 ## Score multiple models
 
@@ -141,7 +147,7 @@ Python accepts the corresponding arguments, such as `capri_peptide=True` or `sma
 
 The default uses double-precision superposition. Use `--float32-compat` for single-precision backbone superposition and RMSD in protein, peptide or nucleic-acid scoring. Python accepts `float32_compat=True` on `score`, `score_pairs` and `score_one_vs_many`. Small-molecule symmetry scoring uses its existing calculation.
 
-In the 11 reference validation configurations, compatibility mode matches DockQ 2.1.3 CLI stdout byte for byte. Unrounded metrics can differ between SVD implementations, and nearly tied scores can produce a different winning mapping. [Precision and score agreement](BENCHMARKS.md)
+In the 11 reference validation configurations, compatibility mode matches DockQ 2.1.3 CLI stdout byte for byte. Unrounded metrics can differ between SVD implementations, and nearly tied scores can produce a different winning mapping. [Precision and score agreement](https://github.com/oilybean/fast-dockq/blob/main/BENCHMARKS.md)
 
 ## Search options
 
@@ -164,7 +170,7 @@ print(result["GlobalDockQ"], result["GlobalDockQ_UB"], result["exact"])
 print(result["certified_capri_class"])
 ```
 
-Use `DOCKQ_PROFILE=1` before a CLI command to report phase timings. [Search performance and implementation](FIXES.md#finding-the-best-mapping-with-branch-and-bound)
+Use `DOCKQ_PROFILE=1` before a CLI command to report phase timings. [Search performance and implementation](https://github.com/oilybean/fast-dockq/blob/main/FIXES.md#finding-the-best-mapping-with-branch-and-bound)
 
 ## Development and verification
 
@@ -182,7 +188,7 @@ git clone https://github.com/wallnerlab/DockQ.git reference/DockQ
 git -C reference/DockQ checkout 75db7ab4f6b824c70d120c5f620582e164ed5479
 python -m pip install ./reference/DockQ
 cargo build --release
-python -m pip install --force-reinstall ./crates/dockq-py
+python -m pip install --force-reinstall .
 
 python scripts/verify_parity.py
 python scripts/verify_python_api.py

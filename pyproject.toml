@@ -1,0 +1,40 @@
+[build-system]
+requires = ["maturin>=1.9,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "fast-dockq"
+version = "0.1.0"
+description = "Fast Rust + PyO3 implementation of DockQ v2 with multimer chain mapping, small-molecule support, and parallel batch scoring"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+authors = [{ name = "fast-dockq contributors" }]
+keywords = ["DockQ", "protein docking", "structural biology", "chain mapping", "CAPRI", "bioinformatics"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+    "Topic :: Scientific/Engineering :: Chemistry",
+]
+
+[project.scripts]
+fast-dockq = "fast_dockq._cli:main"
+
+[project.urls]
+Repository = "https://github.com/oilybean/fast-dockq"
+Issues = "https://github.com/oilybean/fast-dockq/issues"
+Benchmarks = "https://github.com/oilybean/fast-dockq/blob/main/BENCHMARKS.md"
+
+[tool.maturin]
+manifest-path = "crates/dockq-py/Cargo.toml"
+python-source = "crates/dockq-py/python"
+module-name = "fast_dockq._core"
+features = ["pyo3/extension-module"]

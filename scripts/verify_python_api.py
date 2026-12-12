@@ -16,7 +16,7 @@ from DockQ.DockQ import (
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EX = os.path.join(ROOT, "reference/DockQ/examples")
-CLI = os.path.join(ROOT, "target/release/dockq-chainmap")
+CLI = os.path.join(ROOT, "target/release/fast-dockq")
 
 
 def assert_json_parity(actual, expected):
@@ -149,7 +149,7 @@ def test_python_api_parity():
     )
     j = json.loads(p.stdout)
     assert len(j) == 2 and j[0]["report"]["GlobalDockQ"] >= j[1]["report"]["GlobalDockQ"]
-    print("  [PASS] CLI `dockq-chainmap batch --sort --format json`")
+    print("  [PASS] CLI `fast-dockq batch --sort --format json`")
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-RS_BIN="${ROOT_DIR}/target/release/dockq-chainmap"
+RS_BIN="${ROOT_DIR}/target/release/fast-dockq"
 PY_BIN="${ROOT_DIR}/.venv/bin/DockQ"
 REF_DIR="${ROOT_DIR}/reference/DockQ"
 

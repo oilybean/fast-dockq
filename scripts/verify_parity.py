@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RS_BIN = os.path.join(ROOT, "target/release/dockq-chainmap")
+RS_BIN = os.path.join(ROOT, "target/release/fast-dockq")
 PY_BIN = os.path.join(ROOT, ".venv/bin/DockQ")
 REF_DIR = os.path.join(ROOT, "reference/DockQ")
 
