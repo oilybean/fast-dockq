@@ -6,6 +6,7 @@ pub mod constants;
 pub mod contacts;
 pub mod error;
 pub mod kabsch;
+pub mod ligand;
 pub mod parser;
 pub mod scoring;
 pub mod small_molecule;

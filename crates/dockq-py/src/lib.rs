@@ -1,7 +1,9 @@
 // pyo3 0.23 generates a module named after each #[pyfunction], including `load_PDB`.
 #![allow(non_snake_case)]
 
-use dockq_core::batch::{score_one_vs_many as core_one_vs_many, score_pairs as core_pairs, BatchOutcome};
+use dockq_core::batch::{
+    score_one_vs_many as core_one_vs_many, score_pairs as core_pairs, BatchOutcome,
+};
 use dockq_core::chainmap::{run_dockq, DockQConfig, DockQReport, ParsedMapping, SearchMode};
 use dockq_core::evaluate_files;
 use dockq_core::parser::{load_structure, ParseOptions};
@@ -129,6 +131,30 @@ impl PyStructure {
             self.inner.chain_ids()
         )
     }
+}
+
+/// Every element-aware automorphism of one small molecule.
+///
+/// `coords` are the atom coordinates and `elements` their element symbols, in one order.
+/// Returns `(permutations, truncated)`: each permutation sends atom `i` to `perm[i]`, the
+/// identity comes first, and `truncated` says the search hit its cap and the list is a
+/// subset. Bonds are taken from the geometry, as DockQ takes them.
+///
+/// This is the correspondence OpenStructure and peppr use for ligand metrics, which labels
+/// atoms by element. It is not the one DockQ uses for its symmetry-corrected ligand RMSD:
+/// that one ignores elements, and `score(..., small_molecule=True)` keeps following it.
+#[pyfunction]
+fn ligand_automorphisms(
+    coords: Vec<[f64; 3]>,
+    elements: Vec<String>,
+) -> PyResult<(Vec<Vec<u32>>, bool)> {
+    if coords.len() != elements.len() {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "coords and elements must have the same length",
+        ));
+    }
+    let graph = dockq_core::ligand::MoleculeGraph::new(&coords, &elements);
+    Ok(graph.automorphisms())
 }
 
 /// Loads a PDB or mmCIF (plain or `.gz`) structure, mirroring `DockQ.DockQ.load_PDB`.
@@ -392,6 +418,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.py().get_type::<NoNativeInterfaces>(),
     )?;
     m.add_class::<PyStructure>()?;
+    m.add_function(wrap_pyfunction!(ligand_automorphisms, m)?)?;
     m.add_function(wrap_pyfunction!(load_PDB, m)?)?;
     m.add_function(wrap_pyfunction!(run_on_all_native_interfaces, m)?)?;
     m.add_function(wrap_pyfunction!(score, m)?)?;
