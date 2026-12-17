@@ -9,7 +9,7 @@ use dockq_core::evaluate_files;
 use dockq_core::parser::{load_structure, ParseOptions};
 use dockq_core::scoring::InterfaceResult;
 use dockq_core::structure::Structure;
-use numpy::{PyArray1, PyReadonlyArrayDyn, ToPyArray};
+use numpy::{PyArray1, PyArrayMethods, PyReadonlyArrayDyn, ToPyArray};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -229,6 +229,70 @@ impl LigandScorer {
         Ok((lddt.to_pyarray(py), rmsd.to_pyarray(py)))
     }
 
+    /// Builds a scorer straight from a reference structure file.
+    ///
+    /// Everything the ligand metrics need -- which atoms are a ligand, its binding site,
+    /// its superposition anchors, which ligands are copies of one molecule, and their
+    /// automorphisms -- is derived from the file. The chain groups are set too, so
+    /// `solve` works without a further call. No Python chemistry library is involved.
+    ///
+    /// Returns `(scorer, info)`. `info` carries `coords`, the reference in the order the
+    /// scorer reads a pose, along with `chain_ids`, `chain_sequences`, `chain_of`,
+    /// `groups` and `ligands`.
+    #[staticmethod]
+    #[pyo3(signature = (path, site_cutoff=4.0, min_anchor_residues=3,
+                        drop_solvent=true, drop_monoatomic=true))]
+    fn from_file<'py>(
+        py: Python<'py>,
+        path: &str,
+        site_cutoff: f32,
+        min_anchor_residues: usize,
+        drop_solvent: bool,
+        drop_monoatomic: bool,
+    ) -> PyResult<(Self, Bound<'py, PyDict>)> {
+        use dockq_core::ligand_compile::{compile_ligand_target, CompileOptions};
+
+        let mut options = ParseOptions::new();
+        // Without this the parser keeps no ligand at all.
+        options.parse_hetatms = true;
+        let structure = load_structure(path, &options)
+            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        let compiled = compile_ligand_target(
+            &structure,
+            &CompileOptions {
+                site_cutoff,
+                min_anchor_residues,
+                drop_solvent,
+                drop_monoatomic,
+            },
+        )
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+
+        let groups = compiled.sequence_groups();
+        let joint =
+            dockq_core::joint::JointTarget::compile(&compiled.target, &compiled.chain_of, &groups)
+                .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+
+        let info = PyDict::new(py);
+        let coords: Vec<f32> = compiled.coords.iter().flatten().copied().collect();
+        info.set_item(
+            "coords",
+            coords.to_pyarray(py).reshape([compiled.coords.len(), 3])?,
+        )?;
+        info.set_item("chain_ids", compiled.chain_ids)?;
+        info.set_item("chain_sequences", compiled.chain_sequences)?;
+        info.set_item("chain_of", compiled.chain_of.clone())?;
+        info.set_item("groups", groups.clone())?;
+        info.set_item("ligands", compiled.ligands)?;
+        Ok((
+            Self {
+                target: compiled.target,
+                joint: Some((joint, groups)),
+            },
+            info,
+        ))
+    }
+
     /// Tells the scorer which polymer chain owns each reference atom, and which chains
     /// are interchangeable, so that `solve` can choose the chain correspondence instead
     /// of taking it from the atom order.
@@ -242,6 +306,28 @@ impl LigandScorer {
             .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
         self.joint = Some((joint, groups));
         Ok(())
+    }
+
+    /// What ligand `k` was compiled into: its atoms, binding site, anchors, whether the
+    /// superposition removes outliers, how many automorphisms it has and which class of
+    /// interchangeable copies it belongs to.
+    ///
+    /// This is here so that two compilers can be held against each other field by field,
+    /// not only through the scores they lead to.
+    fn ligand<'py>(&self, py: Python<'py>, k: usize) -> PyResult<Bound<'py, PyDict>> {
+        if k >= self.target.n_ligands() {
+            return Err(pyo3::exceptions::PyIndexError::new_err(
+                "ligand index out of range",
+            ));
+        }
+        let out = PyDict::new(py);
+        out.set_item("atoms", self.target.ligand_atoms(k))?;
+        out.set_item("site", self.target.ligand_site(k))?;
+        out.set_item("anchors", self.target.ligand_anchors(k))?;
+        out.set_item("iterative", self.target.ligand_is_iterative(k))?;
+        out.set_item("n_automorphisms", self.target.ligand_n_automorphisms(k))?;
+        out.set_item("class_id", self.target.ligand_class(k))?;
+        Ok(out)
     }
 
     /// The chains ligand `k`'s score reads. Nothing outside them can change it.

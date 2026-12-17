@@ -136,6 +136,36 @@ impl ScoringTarget {
         lig.site.iter().chain(lig.anchors.iter()).copied()
     }
 
+    /// What the target was built with, ligand by ligand. A compiler is only as good as
+    /// these are, so they are readable rather than sealed in: two compilers can be held
+    /// against each other field by field instead of only through the scores they lead to.
+    pub fn ligand_atoms(&self, k: usize) -> &[u32] {
+        &self.ligands[k].atoms
+    }
+
+    pub fn ligand_site(&self, k: usize) -> &[u32] {
+        &self.ligands[k].site
+    }
+
+    pub fn ligand_anchors(&self, k: usize) -> &[u32] {
+        &self.ligands[k].anchors
+    }
+
+    /// Whether the binding-site superposition removes outliers, which it does only when
+    /// there were enough site residues to take one representative atom each.
+    pub fn ligand_is_iterative(&self, k: usize) -> bool {
+        self.ligands[k].iterative
+    }
+
+    pub fn ligand_n_automorphisms(&self, k: usize) -> usize {
+        self.ligands[k].n_auto
+    }
+
+    /// The class of interchangeable copies ligand `k` belongs to.
+    pub fn ligand_class(&self, k: usize) -> usize {
+        self.class_of[k]
+    }
+
     pub(crate) fn class_members(&self) -> &[Vec<usize>] {
         &self.classes
     }

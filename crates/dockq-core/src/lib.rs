@@ -8,6 +8,7 @@ pub mod error;
 pub mod joint;
 pub mod kabsch;
 pub mod ligand;
+pub mod ligand_compile;
 pub mod ligand_metrics;
 pub mod parser;
 pub mod scoring;

@@ -25,6 +25,11 @@ pub struct Residue {
     pub cb_or_ca: Option<Vec3>,
     /// Backbone atoms present in this residue: `(backbone_atom_index, coord)`, sorted by index
     pub backbone: Vec<(u8, Vec3)>,
+    /// Where each entry of `backbone` sits among this residue's atoms. `backbone` is
+    /// sorted by atom index rather than kept in file order, so a caller that needs an
+    /// atom's position in `Chain::atoms_xyz` -- and not just its coordinate -- cannot
+    /// recover it without this.
+    pub backbone_slot: Vec<u32>,
 }
 
 #[derive(Debug, Clone)]
@@ -126,13 +131,7 @@ impl RawResidue {
         }
     }
 
-    pub fn add_atom(
-        &mut self,
-        name: String,
-        element: String,
-        coord: Vec3,
-        occupancy: Option<f32>,
-    ) {
+    pub fn add_atom(&mut self, name: String, element: String, coord: Vec3, occupancy: Option<f32>) {
         if let Some(&idx) = self.atom_map.get(&name) {
             // BioPython DisorderedAtom.disordered_add: replace strictly if new occupancy > old occupancy
             let replace = match (occupancy, self.atoms[idx].occupancy) {
@@ -190,8 +189,7 @@ impl RawChain {
             self.sequence.push_str(resname);
             self.is_het = Some(resname.to_string());
         }
-        self.residues
-            .push(RawResidue::new(id, resname.to_string()));
+        self.residues.push(RawResidue::new(id, resname.to_string()));
         idx
     }
 
@@ -215,9 +213,9 @@ impl RawChain {
             let mut cz = 0.0f64;
             let mut cb_coord: Option<Vec3> = None;
             let mut ca_coord: Option<Vec3> = None;
-            let mut backbone: Vec<(u8, Vec3)> = Vec::with_capacity(4);
+            let mut backbone: Vec<(u8, u32, Vec3)> = Vec::with_capacity(4);
 
-            for atom in &raw_res.atoms {
+            for (slot, atom) in raw_res.atoms.iter().enumerate() {
                 atoms_xyz.push(atom.coord);
                 if collect_het {
                     het_atoms.push(HetAtom {
@@ -236,10 +234,15 @@ impl RawChain {
                     ca_coord = Some(atom.coord);
                 }
                 if let Some(bb_idx) = backbone_atom_index(&atom.name) {
-                    backbone.push((bb_idx, atom.coord));
+                    backbone.push((bb_idx, slot as u32, atom.coord));
                 }
             }
-            backbone.sort_unstable_by_key(|&(idx, _)| idx);
+            backbone.sort_unstable_by_key(|&(idx, _, _)| idx);
+            let backbone_slot = backbone.iter().map(|&(_, slot, _)| slot).collect();
+            let backbone = backbone
+                .into_iter()
+                .map(|(idx, _, coord)| (idx, coord))
+                .collect();
 
             let (center, radius) = if atom_len > 0 {
                 let n = atom_len as f64;
@@ -269,6 +272,7 @@ impl RawChain {
                 radius,
                 cb_or_ca: cb_coord.or(ca_coord),
                 backbone,
+                backbone_slot,
             });
         }
 
