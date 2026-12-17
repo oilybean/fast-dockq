@@ -15,7 +15,9 @@ pub enum DockQError {
     #[error("Need at least two chains in both model and native structures")]
     TooFewChains,
 
-    #[error("Invalid mapping specification '{0}': native chains must be set (e.g. ABC:ABC or :ABC)")]
+    #[error(
+        "Invalid mapping specification '{0}': native chains must be set (e.g. ABC:ABC or :ABC)"
+    )]
     InvalidMapping(String),
 
     #[error("Chain '{chain}' not found in {which} structure")]
@@ -29,6 +31,9 @@ pub enum DockQError {
 
     #[error("Could not find any native interfaces between the selected chains")]
     NoNativeInterfaces,
+
+    #[error("Cannot set up ligand scoring: {0}")]
+    LigandSetup(String),
 
     #[error("Small molecule evaluation is not yet implemented in dockq-core")]
     SmallMoleculeUnsupported,

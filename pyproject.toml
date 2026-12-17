@@ -25,6 +25,11 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Chemistry",
 ]
 
+# The DockQ scoring path has no Python dependencies. The ligand scorer exchanges
+# coordinate arrays with NumPy, so it is offered as an extra.
+[project.optional-dependencies]
+ligand = ["numpy>=1.21"]
+
 [project.scripts]
 fast-dockq = "fast_dockq._cli:main"
 

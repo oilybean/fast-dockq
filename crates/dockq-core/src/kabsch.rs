@@ -16,6 +16,12 @@ impl RigidTransform {
         let v = Vector3::new(p[0] as f64, p[1] as f64, p[2] as f64);
         self.rot * v + self.tran
     }
+
+    /// As [`RigidTransform::apply`], for a point already in double precision.
+    #[inline]
+    pub fn apply_f64(&self, p: Vector3<f64>) -> Vector3<f64> {
+        self.rot * p + self.tran
+    }
 }
 
 /// Computes the optimal proper rigid transformation (Kabsch / SVD algorithm)

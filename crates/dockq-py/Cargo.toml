@@ -11,4 +11,5 @@ crate-type = ["cdylib"]
 [dependencies]
 dockq-cli = { path = "../dockq-cli" }
 dockq-core = { path = "../dockq-core" }
+numpy = "0.23"
 pyo3 = { version = "0.23", features = ["abi3-py39"] }

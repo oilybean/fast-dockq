@@ -9,6 +9,7 @@ use dockq_core::evaluate_files;
 use dockq_core::parser::{load_structure, ParseOptions};
 use dockq_core::scoring::InterfaceResult;
 use dockq_core::structure::Structure;
+use numpy::{PyArray1, PyReadonlyArrayDyn, ToPyArray};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -130,6 +131,98 @@ impl PyStructure {
             self.inner.path,
             self.inner.chain_ids()
         )
+    }
+}
+
+/// Ligand scoring compiled once per reference, then run over many poses.
+///
+/// `reference` is the reference coordinates, one `(x, y, z)` per atom; every index given
+/// to `add_ligand` and every pose scored is in that atom order. Poses are read through the
+/// buffer protocol, so a C-contiguous float32 array of shape `[n_poses, n_atoms, 3]` is
+/// scored without being copied.
+#[pyclass]
+struct LigandScorer {
+    target: dockq_core::ligand_metrics::ScoringTarget,
+}
+
+#[pymethods]
+impl LigandScorer {
+    #[new]
+    fn new(reference: Vec<[f32; 3]>) -> Self {
+        Self {
+            target: dockq_core::ligand_metrics::ScoringTarget::new(reference),
+        }
+    }
+
+    /// Registers one ligand.
+    ///
+    /// `atoms`, `site` and `anchors` index the reference. `autos` is the flattened
+    /// `[n_auto, len(atoms)]` table of automorphisms and must contain the identity;
+    /// `ligand_automorphisms` produces it. Ligands sharing a `class_id` are copies of one
+    /// molecule and may be exchanged. `iterative` turns on peppr's outlier removal during
+    /// the binding-site superposition.
+    #[pyo3(signature = (atoms, site, anchors, iterative, autos, class_id,
+                        lddt_defined, rmsd_defined))]
+    #[allow(clippy::too_many_arguments)]
+    fn add_ligand(
+        &mut self,
+        atoms: Vec<u32>,
+        site: Vec<u32>,
+        anchors: Vec<u32>,
+        iterative: bool,
+        autos: Vec<u32>,
+        class_id: usize,
+        lddt_defined: bool,
+        rmsd_defined: bool,
+    ) -> PyResult<()> {
+        self.target
+            .add_ligand(
+                atoms,
+                site,
+                anchors,
+                iterative,
+                autos,
+                class_id,
+                lddt_defined,
+                rmsd_defined,
+            )
+            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+    }
+
+    #[getter]
+    fn n_atoms(&self) -> usize {
+        self.target.n_atoms()
+    }
+
+    #[getter]
+    fn n_ligands(&self) -> usize {
+        self.target.n_ligands()
+    }
+
+    /// Scores every pose in `coords`, a C-contiguous float32 array of shape
+    /// `[..., n_atoms, 3]`, read in place. Returns `(lddt_pli, bisy_rmsd)`, flat arrays
+    /// with one entry per pose.
+    ///
+    /// With `symmetry` both metrics are optimised exactly over each ligand's automorphisms
+    /// and over the assignment of interchangeable copies. Polymer chains are taken as
+    /// given. A metric that is undefined for a pose comes back as NaN.
+    #[pyo3(signature = (coords, symmetry=true, threads=1))]
+    #[allow(clippy::type_complexity)]
+    fn score<'py>(
+        &self,
+        py: Python<'py>,
+        coords: PyReadonlyArrayDyn<'py, f32>,
+        symmetry: bool,
+        threads: usize,
+    ) -> PyResult<(Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>)> {
+        let view = coords.as_array();
+        let values = view
+            .as_slice()
+            .ok_or_else(|| pyo3::exceptions::PyTypeError::new_err("coords must be C-contiguous"))?;
+        let (lddt, rmsd) = py
+            .allow_threads(|| self.target.score_many(values, symmetry, threads))
+            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        Ok((lddt.to_pyarray(py), rmsd.to_pyarray(py)))
     }
 }
 
@@ -418,6 +511,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.py().get_type::<NoNativeInterfaces>(),
     )?;
     m.add_class::<PyStructure>()?;
+    m.add_class::<LigandScorer>()?;
     m.add_function(wrap_pyfunction!(ligand_automorphisms, m)?)?;
     m.add_function(wrap_pyfunction!(load_PDB, m)?)?;
     m.add_function(wrap_pyfunction!(run_on_all_native_interfaces, m)?)?;
