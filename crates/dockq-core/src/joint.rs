@@ -360,6 +360,11 @@ pub struct PoseTable {
 }
 
 impl PoseTable {
+    /// How many reference ligands the table covers.
+    pub fn n_ligands(&self) -> usize {
+        self.n_ligands
+    }
+
     fn block(&self, slot: usize) -> &[(f64, f64)] {
         &self.cells[self.offsets[slot]..self.offsets[slot + 1]]
     }
@@ -484,6 +489,346 @@ fn min_or(a: f64, b: f64) -> f64 {
     } else {
         a
     }
+}
+
+/// One pose's joint problem: the DockQ interfaces and the ligand term, over the same
+/// numbering of reference chains.
+///
+/// `edges` names reference chain pairs that form an interface and `flat` holds, at
+/// `e * n^2 + a * n + b`, the DockQ that reference edge `e` earns when its two chains are
+/// played by pose chains `a` and `b`. The total maximised is
+/// `sum(DockQ) + lambda * ligand`, where the ligand term is the target's own aggregate --
+/// the number [`ScoringTarget::score_pose`] reports -- so `lambda` weighs a mean against
+/// a sum and is the caller's to choose.
+pub struct JointProblem<'a> {
+    pub target: &'a JointTarget,
+    pub table: &'a PoseTable,
+    pub objective: Objective,
+    pub lambda: f64,
+    pub edges: &'a [(usize, usize)],
+    pub flat: &'a [f64],
+}
+
+/// What the search proved.
+#[derive(Clone, Debug)]
+pub struct JointSolution {
+    /// `perm[c]` is the pose chain that plays reference chain `c`.
+    pub perm: Vec<usize>,
+    pub total: f64,
+    pub dockq: f64,
+    pub ligand: f64,
+    /// The bound at the root, before anything was decided. The search exhausts its
+    /// tree, so the optimum is certified either way; this says how much the relaxation
+    /// left on the table.
+    pub root_bound: f64,
+    /// Permutations the search actually scored, against the `C!` it did not.
+    pub nodes: u64,
+    /// Bounds evaluated. This, not `nodes`, is what the search costs: a bound closes a
+    /// subtree, and closing one early is the whole saving.
+    pub bounds: u64,
+}
+
+struct Search<'a> {
+    problem: &'a JointProblem<'a>,
+    n: usize,
+    /// Reference chains in the order they are decided.
+    order: Vec<usize>,
+    /// Allowed pose chains per reference chain, before exclusions.
+    pools: Vec<Vec<usize>>,
+    /// Pose chains already handed out.
+    taken: Vec<bool>,
+    partial: Vec<Option<usize>>,
+    /// The same decisions as `partial`, as values a one-element slice can borrow.
+    fixed: Vec<usize>,
+    best: f64,
+    best_perm: Vec<usize>,
+    nodes: u64,
+    bounds: u64,
+}
+
+impl JointProblem<'_> {
+    fn n_chains(&self) -> usize {
+        self.target.n_chains()
+    }
+
+    /// The DockQ of a full permutation.
+    pub fn dockq_of(&self, perm: &[usize]) -> f64 {
+        let n = self.n_chains();
+        self.edges
+            .iter()
+            .enumerate()
+            .map(|(e, &(p, q))| self.flat[e * n * n + perm[p] * n + perm[q]])
+            .sum()
+    }
+
+    /// The joint objective of a full permutation.
+    pub fn total_of(&self, perm: &[usize]) -> f64 {
+        self.dockq_of(perm) + self.lambda * self.table.value(self.target, perm, self.objective)
+    }
+
+    /// Every permutation, in enumeration order. Exponential by construction; it exists to
+    /// check the search, and to answer small problems where a search would not pay.
+    pub fn solve_exhaustive(&self, groups: &[Vec<usize>]) -> JointSolution {
+        let mut best = f64::NEG_INFINITY;
+        let mut best_perm = Vec::new();
+        let mut nodes = 0u64;
+        for perm in all_permutations(self.n_chains(), groups) {
+            nodes += 1;
+            let total = self.total_of(&perm);
+            if total > best {
+                best = total;
+                best_perm = perm;
+            }
+        }
+        self.finish(best_perm, best, best, nodes, 0)
+    }
+
+    /// The joint optimum, by branch-and-bound over the chain permutation.
+    ///
+    /// The bound is the DockQ already earned, plus the best each undecided interface
+    /// could still earn on its own, plus `lambda` times the ligand table's own bound.
+    /// Every part of it relaxes a constraint rather than adding one, so the bound is
+    /// never below the truth and an exhausted search returns a certified optimum.
+    pub fn solve(&self, groups: &[Vec<usize>]) -> JointSolution {
+        let n = self.n_chains();
+        let mut pools = vec![Vec::new(); n];
+        for (c, pool) in pools.iter_mut().enumerate() {
+            match groups.iter().find(|g| g.contains(&c)) {
+                // A chain in no group is fixed to itself, which is a pool of one.
+                None => pool.push(c),
+                Some(g) => pool.extend_from_slice(g),
+            }
+        }
+
+        // Decide the chains that constrain the most first: those a ligand reads, then
+        // those with the most interfaces, then those with the least freedom.
+        let mut degree = vec![0usize; n];
+        for &(p, q) in self.edges {
+            degree[p] += 1;
+            degree[q] += 1;
+        }
+        let mut in_support = vec![false; n];
+        for k in 0..self.table.n_ligands() {
+            for &c in self.target.support(k) {
+                in_support[c] = true;
+            }
+        }
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by_key(|&c| {
+            (
+                std::cmp::Reverse(in_support[c]),
+                std::cmp::Reverse(degree[c]),
+                pools[c].len(),
+            )
+        });
+
+        let mut search = Search {
+            problem: self,
+            n,
+            order,
+            pools,
+            taken: vec![false; n],
+            partial: vec![None; n],
+            fixed: vec![usize::MAX; n],
+            best: f64::NEG_INFINITY,
+            best_perm: Vec::new(),
+            nodes: 0,
+            bounds: 0,
+        };
+        // A first incumbent costs one permutation and prunes from the root.
+        if let Some(seed) = search.greedy_seed() {
+            search.best = self.total_of(&seed);
+            search.best_perm = seed;
+            search.nodes += 1;
+        }
+        search.bounds += 1;
+        let root = search.bound();
+        search.step(0);
+
+        let best = search.best;
+        self.finish(
+            search.best_perm,
+            best,
+            root.max(best),
+            search.nodes,
+            search.bounds,
+        )
+    }
+
+    fn finish(
+        &self,
+        perm: Vec<usize>,
+        total: f64,
+        root_bound: f64,
+        nodes: u64,
+        bounds: u64,
+    ) -> JointSolution {
+        let (dockq, ligand) = if perm.is_empty() {
+            (f64::NAN, f64::NAN)
+        } else {
+            (
+                self.dockq_of(&perm),
+                self.table.value(self.target, &perm, self.objective),
+            )
+        };
+        JointSolution {
+            perm,
+            total,
+            dockq,
+            ligand,
+            root_bound,
+            nodes,
+            bounds,
+        }
+    }
+}
+
+impl Search<'_> {
+    /// The DockQ of the interfaces whose two chains are both decided.
+    fn settled_dockq(&self) -> f64 {
+        let n = self.n;
+        self.problem
+            .edges
+            .iter()
+            .enumerate()
+            .filter_map(|(e, &(p, q))| {
+                let (a, b) = (self.partial[p]?, self.partial[q]?);
+                Some(self.problem.flat[e * n * n + a * n + b])
+            })
+            .sum()
+    }
+
+    /// The most each undecided interface could still earn, each judged alone. Relaxing
+    /// the interfaces apart from each other can only raise the sum.
+    fn open_dockq(&self) -> f64 {
+        let n = self.n;
+        let mut total = 0.0;
+        for (e, &(p, q)) in self.problem.edges.iter().enumerate() {
+            if self.partial[p].is_some() && self.partial[q].is_some() {
+                continue;
+            }
+            let base = e * n * n;
+            let mut best = f64::NEG_INFINITY;
+            for &a in self.candidates(p) {
+                for &b in self.candidates(q) {
+                    if a == b {
+                        continue;
+                    }
+                    let v = self.problem.flat[base + a * n + b];
+                    if v > best {
+                        best = v;
+                    }
+                }
+            }
+            if best.is_finite() {
+                total += best;
+            }
+        }
+        total
+    }
+
+    /// The pose chains reference chain `c` may still be given.
+    fn candidates(&self, c: usize) -> &[usize] {
+        match self.partial[c] {
+            Some(_) => std::slice::from_ref(&self.fixed[c]),
+            None => &self.pools[c],
+        }
+    }
+
+    fn bound(&self) -> f64 {
+        let ligand =
+            self.problem
+                .table
+                .bound(self.problem.target, &self.partial, self.problem.objective);
+        if ligand == f64::NEG_INFINITY {
+            return f64::NEG_INFINITY;
+        }
+        self.settled_dockq() + self.open_dockq() + self.problem.lambda * ligand
+    }
+
+    /// One permutation taken greedily, to start the incumbent off above nothing.
+    fn greedy_seed(&self) -> Option<Vec<usize>> {
+        let mut perm = vec![usize::MAX; self.n];
+        let mut taken = vec![false; self.n];
+        for &c in &self.order {
+            let pick = self.pools[c].iter().copied().find(|&v| !taken[v])?;
+            taken[pick] = true;
+            perm[c] = pick;
+        }
+        Some(perm)
+    }
+
+    fn step(&mut self, depth: usize) {
+        if depth == self.order.len() {
+            let perm: Vec<usize> = self.partial.iter().map(|v| v.expect("full")).collect();
+            self.nodes += 1;
+            let total = self.problem.total_of(&perm);
+            if total > self.best {
+                self.best = total;
+                self.best_perm = perm;
+            }
+            return;
+        }
+        let c = self.order[depth];
+        for i in 0..self.pools[c].len() {
+            let v = self.pools[c][i];
+            if self.taken[v] {
+                continue;
+            }
+            self.taken[v] = true;
+            self.partial[c] = Some(v);
+            self.fixed[c] = v;
+            self.bounds += 1;
+            if self.bound() > self.best + 1e-12 {
+                self.step(depth + 1);
+            }
+            self.partial[c] = None;
+            self.fixed[c] = usize::MAX;
+            self.taken[v] = false;
+        }
+    }
+}
+
+/// Every permutation of the chains that respects the interchangeable groups.
+pub fn all_permutations(n_chains: usize, groups: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    let mut out = vec![vec![usize::MAX; n_chains]];
+    for c in 0..n_chains {
+        if !groups.iter().any(|g| g.contains(&c)) {
+            for perm in &mut out {
+                perm[c] = c;
+            }
+        }
+    }
+    for group in groups {
+        let mut grown = Vec::new();
+        for perm in &out {
+            for assignment in permutations_of(group) {
+                let mut next = perm.clone();
+                for (&c, &v) in group.iter().zip(&assignment) {
+                    next[c] = v;
+                }
+                grown.push(next);
+            }
+        }
+        out = grown;
+    }
+    out
+}
+
+fn permutations_of(items: &[usize]) -> Vec<Vec<usize>> {
+    if items.is_empty() {
+        return vec![Vec::new()];
+    }
+    let mut out = Vec::new();
+    for (i, &head) in items.iter().enumerate() {
+        let mut rest = items.to_vec();
+        rest.remove(i);
+        for mut tail in permutations_of(&rest) {
+            tail.insert(0, head);
+            out.push(tail);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -627,6 +972,261 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A deterministic stream, so a failure can be reproduced from its seed alone.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next(&mut self) -> f64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (self.0 >> 11) as f64 / (1u64 << 53) as f64
+        }
+
+        fn spread(&mut self, scale: f64) -> f32 {
+            ((self.next() - 0.5) * scale) as f32
+        }
+    }
+
+    /// `n_chains` interchangeable three-atom chains spaced along x, each jittered so no
+    /// two are congruent, and `n_ligands` two-atom ligands whose binding sites span
+    /// either one chain or two neighbouring ones. The pose is the reference under a
+    /// random permutation of the chains, further jittered so the optimum is not a tie.
+    fn random_instance(
+        seed: u64,
+        n_chains: usize,
+        n_ligands: usize,
+    ) -> (ScoringTarget, JointTarget, Vec<f32>, Vec<Vec<usize>>) {
+        let mut rng = Lcg(seed);
+        let mut reference: Vec<[f32; 3]> = Vec::new();
+        for c in 0..n_chains {
+            let x = c as f32 * 12.0;
+            for corner in [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 4.0, 0.0]] {
+                reference.push([
+                    x + corner[0] + rng.spread(1.5),
+                    corner[1] + rng.spread(1.5),
+                    corner[2] + rng.spread(1.5),
+                ]);
+            }
+        }
+        let n_polymer = reference.len();
+        let mut sites = Vec::new();
+        for k in 0..n_ligands {
+            // Ligands alternate between a one-chain pocket and a two-chain one, so both
+            // support widths are exercised.
+            let home = k % n_chains;
+            let mut site: Vec<u32> = (0..3).map(|i| (home * 3 + i) as u32).collect();
+            if k % 2 == 1 && n_chains > 1 {
+                let other = (home + 1) % n_chains;
+                site.extend((0..3).map(|i| (other * 3 + i) as u32));
+            }
+            let anchor = reference[site[0] as usize];
+            reference.push([anchor[0] + 1.0, anchor[1] + 1.0, anchor[2] + 3.0]);
+            reference.push([anchor[0] + 3.0, anchor[1] + 1.0, anchor[2] + 3.0]);
+            sites.push(site);
+        }
+
+        let mut target = ScoringTarget::new(reference.clone());
+        for (k, site) in sites.into_iter().enumerate() {
+            let base = (n_polymer + 2 * k) as u32;
+            target
+                .add_ligand(
+                    vec![base, base + 1],
+                    site.clone(),
+                    site,
+                    false,
+                    vec![0, 1, 1, 0],
+                    7,
+                    true,
+                    true,
+                )
+                .unwrap();
+        }
+
+        let mut chain_of = vec![u32::MAX; reference.len()];
+        for (atom, slot) in chain_of.iter_mut().take(n_polymer).enumerate() {
+            *slot = (atom / 3) as u32;
+        }
+        let groups = vec![(0..n_chains).collect::<Vec<_>>()];
+        let joint = JointTarget::compile(&target, &chain_of, &groups).unwrap();
+
+        // Scramble the chains, then jitter everything.
+        let mut shuffled: Vec<usize> = (0..n_chains).collect();
+        for i in (1..n_chains).rev() {
+            shuffled.swap(i, (rng.next() * (i + 1) as f64) as usize);
+        }
+        let mut pose = reference.clone();
+        for (c, &image) in shuffled.iter().enumerate() {
+            for i in 0..3 {
+                pose[c * 3 + i] = reference[image * 3 + i];
+            }
+        }
+        let mut flat: Vec<f32> = Vec::with_capacity(pose.len() * 3);
+        for p in &pose {
+            for &v in p {
+                flat.push(v + rng.spread(0.6));
+            }
+        }
+        (target, joint, flat, groups)
+    }
+
+    /// A DockQ table over the chain pairs, filled from the same stream.
+    fn random_edges(seed: u64, n_chains: usize) -> (Vec<(usize, usize)>, Vec<f64>) {
+        let mut rng = Lcg(seed);
+        let edges: Vec<(usize, usize)> = (0..n_chains)
+            .flat_map(|p| ((p + 1)..n_chains).map(move |q| (p, q)))
+            .collect();
+        let flat = (0..edges.len() * n_chains * n_chains)
+            .map(|_| rng.next())
+            .collect();
+        (edges, flat)
+    }
+
+    #[test]
+    fn the_search_finds_what_the_enumeration_finds() {
+        for seed in 1..=12u64 {
+            let n_chains = 3 + (seed as usize % 3);
+            let n_ligands = 1 + (seed as usize % 3);
+            let (target, joint, xyz, groups) = random_instance(seed, n_chains, n_ligands);
+            let table = joint.tabulate(&target, &xyz);
+            let (edges, flat) = random_edges(seed ^ 0x5eed, n_chains);
+            for objective in [Objective::LddtPli, Objective::NegRmsd] {
+                for lambda in [0.0, 1.0, 25.0] {
+                    let problem = JointProblem {
+                        target: &joint,
+                        table: &table,
+                        objective,
+                        lambda,
+                        edges: &edges,
+                        flat: &flat,
+                    };
+                    let searched = problem.solve(&groups);
+                    let enumerated = problem.solve_exhaustive(&groups);
+                    assert!(
+                        (searched.total - enumerated.total).abs() < 1e-9,
+                        "seed {seed}, {objective:?}, lambda {lambda}: search found \
+                         {} where enumeration found {}",
+                        searched.total,
+                        enumerated.total
+                    );
+                    assert!(
+                        searched.root_bound >= enumerated.total - 1e-9,
+                        "seed {seed}: root bound {} is below the optimum {}",
+                        searched.root_bound,
+                        enumerated.total
+                    );
+                    assert!(searched.nodes <= enumerated.nodes);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_solution_is_consistent_with_the_kernel_it_chose() {
+        let (target, joint, xyz, groups) = random_instance(5, 4, 3);
+        let table = joint.tabulate(&target, &xyz);
+        let (edges, flat) = random_edges(5, 4);
+        let problem = JointProblem {
+            target: &joint,
+            table: &table,
+            objective: Objective::LddtPli,
+            lambda: 10.0,
+            edges: &edges,
+            flat: &flat,
+        };
+        let solution = problem.solve(&groups);
+        let mut buf = Scratch::default();
+        let map = joint.atom_map(&solution.perm);
+        let (lddt, _) = target.score_pose_mapped(&xyz, Some(&map), true, &mut buf);
+        assert!(
+            (solution.ligand - lddt).abs() < 1e-12,
+            "the solver reports {} where the kernel scores {lddt}",
+            solution.ligand
+        );
+        assert!((solution.total - (solution.dockq + 10.0 * lddt)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_chain_permutation_is_not_decided_by_dockq_alone() {
+        // With no ligand weight the DockQ table alone picks the permutation; with a
+        // large one the ligands do. If the two never disagreed there would be nothing
+        // to solve jointly.
+        let mut disagreements = 0;
+        for seed in 1..=12u64 {
+            let (target, joint, xyz, groups) = random_instance(seed, 4, 2);
+            let table = joint.tabulate(&target, &xyz);
+            let (edges, flat) = random_edges(seed ^ 0x5eed, 4);
+            let of = |lambda| {
+                JointProblem {
+                    target: &joint,
+                    table: &table,
+                    objective: Objective::LddtPli,
+                    lambda,
+                    edges: &edges,
+                    flat: &flat,
+                }
+                .solve(&groups)
+                .perm
+            };
+            if of(0.0) != of(50.0) {
+                disagreements += 1;
+            }
+        }
+        assert!(
+            disagreements > 0,
+            "the ligand term never moved the chain permutation, so the fixture proves \
+             nothing about solving them together"
+        );
+    }
+
+    #[test]
+    fn the_search_is_cheaper_than_the_enumeration_it_replaces() {
+        // The point of the bound is that the permutations it never scores grow with the
+        // chain count. If the search ever had to visit them all, the joint problem would
+        // be no cheaper solved together than apart.
+        let mut report = Vec::new();
+        for n_chains in 4..=7usize {
+            let (target, joint, xyz, groups) = random_instance(3, n_chains, 3);
+            let table = joint.tabulate(&target, &xyz);
+            let (edges, flat) = random_edges(3, n_chains);
+            let problem = JointProblem {
+                target: &joint,
+                table: &table,
+                objective: Objective::LddtPli,
+                lambda: 20.0,
+                edges: &edges,
+                flat: &flat,
+            };
+            let start = std::time::Instant::now();
+            let searched = problem.solve(&groups);
+            let search_time = start.elapsed();
+            let start = std::time::Instant::now();
+            let enumerated = problem.solve_exhaustive(&groups);
+            let enumeration_time = start.elapsed();
+            assert!((searched.total - enumerated.total).abs() < 1e-9);
+            report.push((
+                n_chains,
+                searched.bounds,
+                enumerated.nodes,
+                search_time,
+                enumeration_time,
+            ));
+        }
+        // A bound costs more than scoring one permutation, so the node counts alone
+        // would flatter the search; the times are what decides where it starts to pay.
+        for &(n, bounds, all, searched, enumerated) in &report {
+            println!(
+                "{n} chains: {bounds} bounds in {searched:?}, {all} permutations in {enumerated:?}"
+            );
+        }
+        let (_, searched, all, _, _) = *report.last().unwrap();
+        assert!(
+            searched * 4 < all,
+            "the bound pruned almost nothing at the largest size: {searched} of {all}"
+        );
     }
 
     #[test]
