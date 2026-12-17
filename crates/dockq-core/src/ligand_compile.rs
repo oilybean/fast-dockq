@@ -132,7 +132,10 @@ fn distance_squared(a: Vec3, b: Vec3) -> f32 {
 
 /// Compiles a parsed structure into a target for the ligand metrics.
 ///
-/// The structure must have been parsed with hetero atoms kept, or it holds no ligands.
+/// The structure must have been parsed with hetero atoms kept, or it holds no ligands,
+/// and with the chains named by the label column. The author column gives a protein and
+/// the ligands beside it one name, which leaves them in a single chain that is neither
+/// polymer nor ligand; that is rejected here rather than scored.
 pub fn compile_ligand_target(
     structure: &Structure,
     opts: &CompileOptions,
@@ -142,6 +145,19 @@ pub fn compile_ligand_target(
     let mut chain_ids = Vec::new();
     let mut chain_sequences = Vec::new();
     let mut residues: Vec<SiteResidue> = Vec::new();
+
+    // A chain the parser marked as a small molecule, but which also holds polymer
+    // residues, is the author-column naming showing through: the ligand and the protein
+    // it sits in were given one name. Nothing downstream can separate them again, and
+    // taking the chain as either one would quietly drop the other.
+    for chain in &structure.chains {
+        if chain.is_het.is_some() && chain.residues.iter().any(|r| !r.id.hetatm) {
+            return Err(DockQError::LigandSetup(format!(
+                "chain {} holds both polymer and small-molecule residues, so neither can                  be scored; parse with the label chain column, not the author one",
+                chain.id
+            )));
+        }
+    }
 
     // Polymer first. The ligand metrics index binding sites against the receptor, and
     // that only lines up with the whole structure when no ligand atom comes before one.

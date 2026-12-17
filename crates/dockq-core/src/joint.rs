@@ -600,8 +600,6 @@ impl JointProblem<'_> {
             }
         }
 
-        // Decide the chains that constrain the most first: those a ligand reads, then
-        // those with the most interfaces, then those with the least freedom.
         let mut degree = vec![0usize; n];
         for &(p, q) in self.edges {
             degree[p] += 1;
@@ -613,7 +611,17 @@ impl JointProblem<'_> {
                 in_support[c] = true;
             }
         }
-        let mut order: Vec<usize> = (0..n).collect();
+
+        // A chain that no ligand reads and no interface touches cannot change the total,
+        // whatever it is given. Branching on it would multiply the search by the size of
+        // its group for nothing, which on a real homomer is the difference between a
+        // search and an enumeration: a sixteen-chain ring with five ligands has eleven
+        // such chains and 20 922 789 888 000 permutations, of which all but a handful
+        // differ only in them. They are left out of the search and filled in at the end.
+        let decided: Vec<usize> = (0..n).filter(|&c| in_support[c] || degree[c] > 0).collect();
+
+        // Among the rest, decide first the chains that constrain the most.
+        let mut order = decided;
         order.sort_by_key(|&c| {
             (
                 std::cmp::Reverse(in_support[c]),
@@ -750,7 +758,10 @@ impl Search<'_> {
     fn greedy_seed(&self) -> Option<Vec<usize>> {
         let mut perm = vec![usize::MAX; self.n];
         let mut taken = vec![false; self.n];
-        for &c in &self.order {
+        // The chains the search decides come first, so that the ones it left out take
+        // whatever is still free rather than the other way round.
+        let rest: Vec<usize> = (0..self.n).filter(|c| !self.order.contains(c)).collect();
+        for &c in self.order.iter().chain(rest.iter()) {
             let pick = self.pools[c].iter().copied().find(|&v| !taken[v])?;
             taken[pick] = true;
             perm[c] = pick;
@@ -758,9 +769,36 @@ impl Search<'_> {
         Some(perm)
     }
 
+    /// Fills in the chains the search left out, with any assignment their groups allow.
+    ///
+    /// They are there by definition unable to change the total, so which one they get
+    /// does not matter -- only that the result is a permutation, since everything
+    /// downstream indexes by it.
+    fn complete(&self) -> Vec<usize> {
+        let mut perm = vec![usize::MAX; self.n];
+        let mut taken = self.taken.clone();
+        for (c, slot) in perm.iter_mut().enumerate() {
+            if let Some(v) = self.partial[c] {
+                *slot = v;
+            }
+        }
+        for (c, slot) in perm.iter_mut().enumerate() {
+            if *slot == usize::MAX {
+                let free = self.pools[c]
+                    .iter()
+                    .copied()
+                    .find(|&v| !taken[v])
+                    .expect("a group has room for every chain in it");
+                taken[free] = true;
+                *slot = free;
+            }
+        }
+        perm
+    }
+
     fn step(&mut self, depth: usize) {
         if depth == self.order.len() {
-            let perm: Vec<usize> = self.partial.iter().map(|v| v.expect("full")).collect();
+            let perm = self.complete();
             self.nodes += 1;
             let total = self.problem.total_of(&perm);
             if total > self.best {
@@ -1227,6 +1265,35 @@ mod tests {
             searched * 4 < all,
             "the bound pruned almost nothing at the largest size: {searched} of {all}"
         );
+    }
+
+    #[test]
+    fn chains_no_ligand_reads_cost_the_search_nothing() {
+        // Six chains and one ligand, which reads one of them. The other five are
+        // interchangeable without effect, and a search that branched on them would do
+        // 720 times the work for the same answer.
+        let (target, joint, xyz, groups) = random_instance(9, 6, 1);
+        let table = joint.tabulate(&target, &xyz);
+        let problem = JointProblem {
+            target: &joint,
+            table: &table,
+            objective: Objective::LddtPli,
+            lambda: 1.0,
+            edges: &[],
+            flat: &[],
+        };
+        let searched = problem.solve(&groups);
+        let enumerated = problem.solve_exhaustive(&groups);
+        assert!((searched.total - enumerated.total).abs() < 1e-9);
+        assert!(
+            searched.bounds <= 8,
+            "one ligand on one chain should cost about one chain's worth of bounds, not              {}",
+            searched.bounds
+        );
+        // The answer is still a permutation: everything downstream indexes by it.
+        let mut seen = searched.perm.clone();
+        seen.sort_unstable();
+        assert_eq!(seen, (0..6).collect::<Vec<_>>());
     }
 
     #[test]

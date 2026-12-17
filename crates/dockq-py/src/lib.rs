@@ -236,12 +236,16 @@ impl LigandScorer {
     /// automorphisms -- is derived from the file. The chain groups are set too, so
     /// `solve` works without a further call. No Python chemistry library is involved.
     ///
+    /// `auth_chains` defaults to false, unlike the rest of fast-dockq: the author column
+    /// names a protein and the ligands sitting in it alike, which leaves them in one
+    /// chain that is neither, and compiling it is refused rather than guessed at.
+    ///
     /// Returns `(scorer, info)`. `info` carries `coords`, the reference in the order the
     /// scorer reads a pose, along with `chain_ids`, `chain_sequences`, `chain_of`,
     /// `groups` and `ligands`.
     #[staticmethod]
     #[pyo3(signature = (path, site_cutoff=4.0, min_anchor_residues=3,
-                        drop_solvent=true, drop_monoatomic=true, auth_chains=true))]
+                        drop_solvent=true, drop_monoatomic=true, auth_chains=false))]
     #[allow(clippy::too_many_arguments)]
     fn from_file<'py>(
         py: Python<'py>,
@@ -257,8 +261,10 @@ impl LigandScorer {
         let mut options = ParseOptions::new();
         // Without this the parser keeps no ligand at all.
         options.parse_hetatms = true;
-        // Which column names the chains. biotite's `use_author_fields` is the same
-        // choice, and two compilers can only be compared when they made it the same way.
+        // Which column names the chains; biotite's `use_author_fields` is the same
+        // choice. It defaults the other way here than elsewhere in fast-dockq, because
+        // the author column gives a protein and the ligands sitting in it one name, and
+        // then neither can be scored.
         options.auth_chains = auth_chains;
         let structure = load_structure(path, &options)
             .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
