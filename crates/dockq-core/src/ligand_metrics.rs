@@ -178,23 +178,37 @@ impl ScoringTarget {
     /// same molecule, under one chain correspondence. This is the cell the joint solver
     /// tabulates; [`ScoringTarget::score_pose_mapped`] is the same arithmetic with the
     /// assignment over copies closed on top.
+    /// The superposition of reference ligand `r`'s binding site under one chain
+    /// correspondence.
+    ///
+    /// It depends on the reference ligand and the correspondence, and not at all on which
+    /// copy the ligand is about to be measured against, so a caller scoring a whole row
+    /// of copies computes it once and passes it to [`ScoringTarget::pair_under`] for each.
+    pub(crate) fn site_transform(
+        &self,
+        r: usize,
+        xyz: &[f32],
+        map: Option<&[u32]>,
+    ) -> Option<RigidTransform> {
+        let lig = &self.ligands[r];
+        lig.rmsd_defined
+            .then(|| self.binding_site_transform(lig, xyz, map))
+    }
+
     pub(crate) fn pair_under(
         &self,
         r: usize,
         c: usize,
         xyz: &[f32],
         map: Option<&[u32]>,
+        transform: Option<&RigidTransform>,
         buf: &mut Scratch,
     ) -> (f64, f64) {
-        let lig = &self.ligands[r];
-        let transform = lig
-            .rmsd_defined
-            .then(|| self.binding_site_transform(lig, xyz, map));
         self.ligand_pair_scores(
-            lig,
+            &self.ligands[r],
             &self.ligands[c].atoms,
             xyz,
-            transform.as_ref(),
+            transform,
             true,
             map,
             buf,

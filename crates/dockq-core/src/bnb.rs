@@ -725,7 +725,7 @@ fn hungarian_max_with_rc(r: usize, c: usize, w: &[f64]) -> LapResult {
 }
 
 #[inline]
-fn hungarian_max(r: usize, c: usize, w: &[f64]) -> f64 {
+pub(crate) fn hungarian_max(r: usize, c: usize, w: &[f64]) -> f64 {
     hungarian_max_with_rc(r, c, w).total
 }
 

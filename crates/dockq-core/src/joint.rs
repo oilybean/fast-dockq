@@ -223,13 +223,28 @@ impl JointTarget {
                 // The map depends only on the reference ligand `r`, the pose atoms only
                 // on the copy `c`, so the map is built once per support assignment and
                 // reused down the row.
-                let maps: Vec<Vec<u32>> = (0..support.n_assignments)
-                    .map(|t| self.assignment_map(r, t))
+                // The map and the superposition both depend only on `r` and the support
+                // assignment, so they are computed once and reused down the row. For a
+                // ring of sixteen copies that is sixteen Kabsch fits saved out of
+                // seventeen, and the fit is the expensive part of a cell.
+                let fitted: Vec<(Vec<u32>, Option<_>)> = (0..support.n_assignments)
+                    .map(|t| {
+                        let map = self.assignment_map(r, t);
+                        let transform = target.site_transform(r, xyz, Some(&map));
+                        (map, transform)
+                    })
                     .collect();
                 for &c in class {
                     offsets.push(cells.len());
-                    for map in &maps {
-                        cells.push(target.pair_under(r, c, xyz, Some(map), &mut buf));
+                    for (map, transform) in &fitted {
+                        cells.push(target.pair_under(
+                            r,
+                            c,
+                            xyz,
+                            Some(map),
+                            transform.as_ref(),
+                            &mut buf,
+                        ));
                     }
                 }
             }
@@ -365,6 +380,11 @@ impl PoseTable {
         self.n_ligands
     }
 
+    /// How many (ligand, copy, support assignment) cells were scored to build it.
+    pub fn n_cells(&self) -> usize {
+        self.cells.len()
+    }
+
     fn block(&self, slot: usize) -> &[(f64, f64)] {
         &self.cells[self.offsets[slot]..self.offsets[slot + 1]]
     }
@@ -423,6 +443,7 @@ impl PoseTable {
         let mut rmsd_sum = 0.0;
         let mut dp = Vec::new();
         let mut cost = Vec::new();
+        let mut negated = Vec::new();
 
         for class in &self.classes {
             let m = class.m;
@@ -447,7 +468,7 @@ impl PoseTable {
                     };
                 }
             }
-            let best = crate::ligand_metrics::assign_min(&cost, m, &mut dp);
+            let best = assign_best(&cost, m, &mut negated, &mut dp);
             match objective {
                 Objective::LddtPli => lddt_sum -= best,
                 Objective::NegRmsd => rmsd_sum += best,
@@ -471,6 +492,28 @@ impl PoseTable {
             }
         }
     }
+}
+
+/// Minimum-cost perfect assignment, by whichever of the two solvers suits the matrix.
+///
+/// [`crate::ligand_metrics::assign_min`] is a dynamic program over subsets of columns,
+/// which costs `O(m^2 2^m)`. That is fine once per pose, which is all the kernel asks of
+/// it, but the bound runs one per node, and a ring of sixteen copies of one ligand then
+/// spends 16.8 million operations on every bound it evaluates -- enough to turn a search
+/// that should take seconds into one that does not finish. The Hungarian algorithm
+/// already in [`crate::bnb`] answers the same question in `O(m^3)`, which at sixteen
+/// copies is four thousand times less work.
+///
+/// The subset DP is kept for the two cases the Hungarian implementation does not take:
+/// a matrix wider than its stack arrays, and one holding a value that is not finite.
+fn assign_best(cost: &[f64], m: usize, negated: &mut Vec<f64>, dp: &mut Vec<f64>) -> f64 {
+    const MAX_LAP_DIM: usize = 32;
+    if m > MAX_LAP_DIM || cost[..m * m].iter().any(|v| !v.is_finite()) {
+        return crate::ligand_metrics::assign_min(cost, m, dp);
+    }
+    negated.clear();
+    negated.extend(cost[..m * m].iter().map(|v| -v));
+    -crate::bnb::hungarian_max(m, m, negated)
 }
 
 #[inline]
@@ -521,6 +564,10 @@ pub struct JointSolution {
     /// tree, so the optimum is certified either way; this says how much the relaxation
     /// left on the table.
     pub root_bound: f64,
+    /// Whether the search exhausted its tree. When it did, `perm` is a global optimum
+    /// and `root_bound` only says how loose the relaxation was; when it did not, `perm`
+    /// is the best found so far and `root_bound` is the certified ceiling above it.
+    pub exact: bool,
     /// Permutations the search actually scored, against the `C!` it did not.
     pub nodes: u64,
     /// Bounds evaluated. This, not `nodes`, is what the search costs: a bound closes a
@@ -544,6 +591,9 @@ struct Search<'a> {
     best_perm: Vec<usize>,
     nodes: u64,
     bounds: u64,
+    deadline: Option<std::time::Instant>,
+    /// Set once the deadline passes, and never cleared: the tree was not exhausted.
+    stopped: bool,
 }
 
 impl JointProblem<'_> {
@@ -580,7 +630,7 @@ impl JointProblem<'_> {
                 best_perm = perm;
             }
         }
-        self.finish(best_perm, best, best, nodes, 0)
+        self.finish(best_perm, best, best, true, nodes, 0)
     }
 
     /// The joint optimum, by branch-and-bound over the chain permutation.
@@ -589,7 +639,24 @@ impl JointProblem<'_> {
     /// could still earn on its own, plus `lambda` times the ligand table's own bound.
     /// Every part of it relaxes a constraint rather than adding one, so the bound is
     /// never below the truth and an exhausted search returns a certified optimum.
+    /// As [`JointProblem::solve`], giving up after `seconds`.
+    ///
+    /// The bound relaxes every ligand on its own, so it keeps nothing of the fact that
+    /// two ligands reading the same chain must agree about it. Where the ligands are many
+    /// and their supports overlap -- a twelve-chain ring with sixteen ligands in
+    /// two- and three-chain pockets is the case that found this -- that is weak enough
+    /// that the search does not finish. Stopping returns the best permutation found with
+    /// the certified ceiling above it, which is an answer with a known error bar rather
+    /// than no answer.
+    pub fn solve_within(&self, groups: &[Vec<usize>], seconds: f64) -> JointSolution {
+        self.search(groups, Some(seconds))
+    }
+
     pub fn solve(&self, groups: &[Vec<usize>]) -> JointSolution {
+        self.search(groups, None)
+    }
+
+    fn search(&self, groups: &[Vec<usize>], seconds: Option<f64>) -> JointSolution {
         let n = self.n_chains();
         let mut pools = vec![Vec::new(); n];
         for (c, pool) in pools.iter_mut().enumerate() {
@@ -642,6 +709,9 @@ impl JointProblem<'_> {
             best_perm: Vec::new(),
             nodes: 0,
             bounds: 0,
+            deadline: seconds
+                .map(|s| std::time::Instant::now() + std::time::Duration::from_secs_f64(s)),
+            stopped: false,
         };
         // A first incumbent costs one permutation and prunes from the root.
         if let Some(seed) = search.greedy_seed() {
@@ -654,10 +724,12 @@ impl JointProblem<'_> {
         search.step(0);
 
         let best = search.best;
+        let exact = !search.stopped;
         self.finish(
             search.best_perm,
             best,
             root.max(best),
+            exact,
             search.nodes,
             search.bounds,
         )
@@ -668,6 +740,7 @@ impl JointProblem<'_> {
         perm: Vec<usize>,
         total: f64,
         root_bound: f64,
+        exact: bool,
         nodes: u64,
         bounds: u64,
     ) -> JointSolution {
@@ -685,6 +758,7 @@ impl JointProblem<'_> {
             dockq,
             ligand,
             root_bound,
+            exact,
             nodes,
             bounds,
         }
@@ -809,6 +883,17 @@ impl Search<'_> {
         }
         let c = self.order[depth];
         for i in 0..self.pools[c].len() {
+            if self.stopped {
+                return;
+            }
+            // Checked per branch rather than per node: a node is a handful of
+            // microseconds, and reading the clock is not much less.
+            if let Some(deadline) = self.deadline {
+                if self.bounds.is_multiple_of(256) && std::time::Instant::now() >= deadline {
+                    self.stopped = true;
+                    return;
+                }
+            }
             let v = self.pools[c][i];
             if self.taken[v] {
                 continue;
@@ -1265,6 +1350,25 @@ mod tests {
             searched * 4 < all,
             "the bound pruned almost nothing at the largest size: {searched} of {all}"
         );
+    }
+
+    #[test]
+    fn the_two_assignment_solvers_agree() {
+        // The bound swapped the subset DP for the Hungarian algorithm on speed alone.
+        // They answer the same question, so they had better give the same number.
+        let mut rng = Lcg(31);
+        for m in 1..=8usize {
+            for _ in 0..20 {
+                let cost: Vec<f64> = (0..m * m).map(|_| rng.next() * 10.0).collect();
+                let (mut dp, mut negated) = (Vec::new(), Vec::new());
+                let hungarian = assign_best(&cost, m, &mut negated, &mut dp);
+                let subset = crate::ligand_metrics::assign_min(&cost, m, &mut dp);
+                assert!(
+                    (hungarian - subset).abs() < 1e-9,
+                    "m={m}: {hungarian} against {subset}"
+                );
+            }
+        }
     }
 
     #[test]

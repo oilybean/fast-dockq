@@ -341,6 +341,30 @@ impl LigandScorer {
         Ok(out)
     }
 
+    /// What building the table for one pose costs, without searching it.
+    ///
+    /// Returns `(cells, seconds)`. The search and the table are the two halves of a
+    /// solve, and they grow differently -- the table with the support sizes and the
+    /// number of copies, the search with the chain count -- so a slow solve is only
+    /// diagnosable if they can be told apart.
+    fn tabulate_cost(
+        &self,
+        py: Python<'_>,
+        coords: PyReadonlyArrayDyn<'_, f32>,
+    ) -> PyResult<(usize, f64)> {
+        let (joint, _) = self.joint.as_ref().ok_or_else(joint_missing)?;
+        let view = coords.as_array();
+        let values = view
+            .as_slice()
+            .ok_or_else(|| pyo3::exceptions::PyTypeError::new_err("coords must be C-contiguous"))?;
+        let stride = self.target.n_atoms() * 3;
+        Ok(py.allow_threads(|| {
+            let start = std::time::Instant::now();
+            let table = joint.tabulate(&self.target, &values[..stride]);
+            (table.n_cells(), start.elapsed().as_secs_f64())
+        }))
+    }
+
     /// The chains ligand `k`'s score reads. Nothing outside them can change it.
     fn support(&self, k: usize) -> PyResult<Vec<usize>> {
         let (joint, _) = self.joint.as_ref().ok_or_else(joint_missing)?;
@@ -352,22 +376,27 @@ impl LigandScorer {
     ///
     /// The two metrics are optimised separately, as they are within a pose, so each comes
     /// with the permutation that achieves it. Returns
-    /// `(lddt_pli, bisy_rmsd, lddt_perm, rmsd_perm, bounds)`, where `bounds` counts the
-    /// relaxations the search evaluated -- what it cost, against the `C!` scorings it
-    /// stands in for.
-    #[pyo3(signature = (coords, threads=1))]
+    /// `(lddt_pli, bisy_rmsd, lddt_perm, rmsd_perm, bounds, exact)`, where `bounds`
+    /// counts the relaxations the search evaluated -- what it cost, against the `C!`
+    /// scorings it stands in for -- and `exact` says the tree was exhausted, so the
+    /// answer is a proved optimum. With `time_limit` set, a search that runs out returns
+    /// its best permutation so far and `exact` false; the certified ceiling above it is
+    /// then what bounds the error.
+    #[pyo3(signature = (coords, threads=1, time_limit=None))]
     #[allow(clippy::type_complexity)]
     fn solve<'py>(
         &self,
         py: Python<'py>,
         coords: PyReadonlyArrayDyn<'py, f32>,
         threads: usize,
+        time_limit: Option<f64>,
     ) -> PyResult<(
         Bound<'py, PyArray1<f64>>,
         Bound<'py, PyArray1<f64>>,
         Vec<Vec<usize>>,
         Vec<Vec<usize>>,
         u64,
+        bool,
     )> {
         use dockq_core::joint::{JointProblem, Objective};
 
@@ -396,13 +425,18 @@ impl LigandScorer {
                 edges: &[],
                 flat: &[],
             };
-            let lddt = problem.solve(groups);
-            let rmsd = JointProblem {
+            let other = JointProblem {
                 objective: Objective::NegRmsd,
                 ..problem
+            };
+            match time_limit {
+                // Each metric gets the whole budget: they are separate searches.
+                Some(seconds) => (
+                    problem.solve_within(groups, seconds),
+                    other.solve_within(groups, seconds),
+                ),
+                None => (problem.solve(groups), other.solve(groups)),
             }
-            .solve(groups);
-            (lddt, rmsd)
         };
 
         let solved: Vec<_> = py.allow_threads(|| {
@@ -424,10 +458,12 @@ impl LigandScorer {
         let mut lddt_perm = Vec::with_capacity(solved.len());
         let mut rmsd_perm = Vec::with_capacity(solved.len());
         let mut bounds = 0u64;
+        let mut exact = true;
         for (l, r) in solved {
             lddt.push(l.ligand);
             rmsd.push(-r.ligand);
             bounds += l.bounds + r.bounds;
+            exact &= l.exact && r.exact;
             lddt_perm.push(l.perm);
             rmsd_perm.push(r.perm);
         }
@@ -437,6 +473,7 @@ impl LigandScorer {
             lddt_perm,
             rmsd_perm,
             bounds,
+            exact,
         ))
     }
 }
