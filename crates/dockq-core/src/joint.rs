@@ -743,6 +743,9 @@ struct Search<'a> {
     n: usize,
     /// Reference chains in the order they are decided.
     order: Vec<usize>,
+    /// One buffer per depth, holding that node's candidates while they are ranked.
+    /// Kept across nodes so the ranking costs no allocation.
+    ranked: Vec<Vec<(f64, usize)>>,
     /// Allowed pose chains per reference chain, before exclusions.
     pools: Vec<Vec<usize>>,
     /// Pose chains already handed out.
@@ -864,6 +867,7 @@ impl JointProblem<'_> {
         let mut search = Search {
             problem: self,
             n,
+            ranked: vec![Vec::new(); order.len() + 1],
             order,
             pools,
             taken: vec![false; n],
@@ -1091,16 +1095,22 @@ impl Search<'_> {
             return;
         }
         let c = self.order[depth];
+        // Every candidate is bounded before any is entered. The bounds cost the same
+        // either way, but ranking them first means the most promising branch sets the
+        // incumbent, and its siblings are then cut against a real answer rather than
+        // against whatever the pool order happened to put first.
+        let mut ranked = std::mem::take(&mut self.ranked[depth]);
+        ranked.clear();
         for i in 0..self.pools[c].len() {
             if self.stopped {
-                return;
+                break;
             }
             // Checked per branch rather than per node: a node is a handful of
             // microseconds, and reading the clock is not much less.
             if let Some(deadline) = self.deadline {
                 if self.bounds.is_multiple_of(256) && std::time::Instant::now() >= deadline {
                     self.stopped = true;
-                    return;
+                    break;
                 }
             }
             let v = self.pools[c][i];
@@ -1111,13 +1121,33 @@ impl Search<'_> {
             self.partial[c] = Some(v);
             self.fixed[c] = v;
             self.bounds += 1;
-            if self.bound() > self.best + 1e-12 {
-                self.step(depth + 1);
+            let bound = self.bound();
+            self.partial[c] = None;
+            self.fixed[c] = usize::MAX;
+            self.taken[v] = false;
+            if bound > self.best + 1e-12 {
+                ranked.push((bound, v));
             }
+        }
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for &(bound, v) in ranked.iter() {
+            if self.stopped {
+                break;
+            }
+            // The incumbent may have improved since this branch was bounded, in which
+            // case it no longer needs entering.
+            if bound <= self.best + 1e-12 {
+                continue;
+            }
+            self.taken[v] = true;
+            self.partial[c] = Some(v);
+            self.fixed[c] = v;
+            self.step(depth + 1);
             self.partial[c] = None;
             self.fixed[c] = usize::MAX;
             self.taken[v] = false;
         }
+        self.ranked[depth] = ranked;
     }
 }
 
