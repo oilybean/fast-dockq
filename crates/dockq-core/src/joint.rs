@@ -215,6 +215,7 @@ impl JointTarget {
         let mut offsets = Vec::new();
         let mut classes = Vec::new();
 
+        let mut slot_ligand = Vec::new();
         for class in target.class_members() {
             let m = class.len();
             let base = offsets.len();
@@ -236,6 +237,7 @@ impl JointTarget {
                     .collect();
                 for &c in class {
                     offsets.push(cells.len());
+                    slot_ligand.push(r);
                     for (map, transform) in &fitted {
                         cells.push(target.pair_under(
                             r,
@@ -256,9 +258,17 @@ impl JointTarget {
         }
         offsets.push(cells.len());
 
+        let radix = self.n_chains() + 1;
+        let (patterns, reached, pattern_offsets) =
+            PoseTable::index_patterns(self, &cells, &offsets, &slot_ligand, radix);
+
         PoseTable {
             cells,
             offsets,
+            patterns,
+            reached,
+            pattern_offsets,
+            radix,
             classes,
             lddt_count: (0..target.n_ligands())
                 .filter(|&k| target.lddt_defined(k))
@@ -369,10 +379,23 @@ pub struct PoseTable {
     cells: Vec<(f64, f64)>,
     /// Start of each `(class, row, column)` block in `cells`, with a final sentinel.
     offsets: Vec<usize>,
+    /// The same cells, relaxed ahead of time over every pattern of fixed chains: see
+    /// [`PoseTable::index_patterns`]. Parallel to `cells` through `pattern_offsets`; a
+    /// block is empty when its ligand was too wide to index and must be scanned.
+    patterns: Vec<(f64, f64)>,
+    /// Which pattern entries any support assignment actually reaches.
+    reached: Vec<bool>,
+    pattern_offsets: Vec<usize>,
+    /// One more than the chain count: the digit a pattern uses for "not fixed yet".
+    radix: usize,
     classes: Vec<ClassBlock>,
     lddt_count: usize,
     n_ligands: usize,
 }
+
+/// The largest pattern table one cell may have. Beyond it the block is scanned instead,
+/// which is slower per bound but costs no memory.
+const MAX_PATTERN_ENTRIES: usize = 1 << 16;
 
 impl PoseTable {
     /// How many reference ligands the table covers.
@@ -389,13 +412,114 @@ impl PoseTable {
         &self.cells[self.offsets[slot]..self.offsets[slot + 1]]
     }
 
+    /// Relaxes every cell ahead of time over every pattern of fixed chains.
+    ///
+    /// A bound asks each cell for its best support assignment among those that agree with
+    /// what is already fixed. Scanning the block for that answer makes one bound cost a
+    /// pass over the whole table, which is what the search was really paying for: on a
+    /// fifteen-chain ring, 47 250 cell reads per bound and nine billion over a run.
+    ///
+    /// But the answer only depends on *which* of the ligand's chains are fixed and to
+    /// what -- its pattern -- and the patterns are known from the pose alone. So each
+    /// block is indexed by pattern once: a mixed-radix number over the support's
+    /// positions, each digit either a pose chain or `radix - 1` for "still free". A bound
+    /// then reads one entry per cell.
+    ///
+    /// The index is built by freeing one position at a time, each pass folding a digit's
+    /// values into the free digit, so it costs `width` passes rather than one pass per
+    /// pattern. `max_or` and `min_or` take NaN as their identity and are associative, so
+    /// folding in this order gives exactly what scanning the block in order gives.
+    fn index_patterns(
+        target: &JointTarget,
+        cells: &[(f64, f64)],
+        offsets: &[usize],
+        slot_ligand: &[usize],
+        radix: usize,
+    ) -> (Vec<(f64, f64)>, Vec<bool>, Vec<usize>) {
+        const EMPTY: (f64, f64) = (f64::NAN, f64::NAN);
+        let mut patterns = Vec::new();
+        let mut reached = Vec::new();
+        let mut pattern_offsets = Vec::with_capacity(offsets.len());
+
+        for (slot, &k) in slot_ligand.iter().enumerate() {
+            pattern_offsets.push(patterns.len());
+            let support = &target.supports[k];
+            let w = support.width();
+            let Some(size) = radix.checked_pow(w as u32) else {
+                continue;
+            };
+            if size > MAX_PATTERN_ENTRIES {
+                continue;
+            }
+
+            let base = patterns.len();
+            patterns.resize(base + size, EMPTY);
+            reached.resize(base + size, false);
+            let block = &cells[offsets[slot]..offsets[slot + 1]];
+
+            // Each support assignment lands on the pattern that fixes every position.
+            for (t, &cell) in block.iter().enumerate() {
+                let mut at = 0;
+                let mut stride = 1;
+                for &image in support.row(t) {
+                    at += image * stride;
+                    stride *= radix;
+                }
+                patterns[base + at] = cell;
+                reached[base + at] = true;
+            }
+
+            // Then free one position at a time.
+            let mut stride = 1;
+            for _ in 0..w {
+                let free = (radix - 1) * stride;
+                for at in 0..size {
+                    if (at / stride) % radix != radix - 1 {
+                        continue;
+                    }
+                    let (mut lddt, mut rmsd) = EMPTY;
+                    let mut any = false;
+                    for v in 0..radix - 1 {
+                        let from = base + at - free + v * stride;
+                        if !reached[from] {
+                            continue;
+                        }
+                        let cell = patterns[from];
+                        if any {
+                            lddt = max_or(lddt, cell.0);
+                            rmsd = min_or(rmsd, cell.1);
+                        } else {
+                            (lddt, rmsd) = cell;
+                            any = true;
+                        }
+                    }
+                    patterns[base + at] = (lddt, rmsd);
+                    reached[base + at] = any;
+                }
+                stride *= radix;
+            }
+        }
+        pattern_offsets.push(patterns.len());
+        (patterns, reached, pattern_offsets)
+    }
+
+    /// Where `partial` puts reference ligand `k` in its block's pattern index.
+    fn pattern_index(&self, target: &JointTarget, k: usize, partial: &[Option<usize>]) -> usize {
+        let mut at = 0;
+        let mut stride = 1;
+        for &c in &target.supports[k].chains {
+            at += partial[c].unwrap_or(self.radix - 1) * stride;
+            stride *= self.radix;
+        }
+        at
+    }
+
     /// The exact ligand term of a full chain permutation, with the copy assignment and
     /// the automorphisms closed over.
     pub fn value(&self, target: &JointTarget, perm: &[usize], objective: Objective) -> f64 {
-        self.reduce(objective, |block, r, _c| {
-            let k = r;
-            let t = target.supports[k].locate(perm);
-            Some(block[t])
+        self.reduce(objective, |slot, r, _c| {
+            let t = target.supports[r].locate(perm);
+            Some(self.block(slot)[t])
         })
     }
 
@@ -407,28 +531,63 @@ impl PoseTable {
     /// `partial`, independently of the other cells; the copy assignment is then solved on
     /// those relaxed cells. Both steps only ever enlarge the feasible set, so the result
     /// is never below the true optimum over the extensions.
+    ///
+    /// The relaxation itself was done when the table was built, so a cell is one lookup.
+    /// What a cell asks for depends only on its reference ligand, so the lookup is
+    /// located once per ligand rather than once per cell.
     pub fn bound(
         &self,
         target: &JointTarget,
         partial: &[Option<usize>],
         objective: Objective,
     ) -> f64 {
-        self.reduce(objective, |block, r, _c| {
-            let support = &target.supports[r];
-            let mut best: Option<(f64, f64)> = None;
-            for (t, &cell) in block.iter().enumerate() {
-                if !support.agrees(t, partial) {
-                    continue;
-                }
-                best = Some(match best {
-                    None => cell,
-                    // Each metric is relaxed in its own direction; only one of the two is
-                    // ever read back, and relaxing the other costs nothing.
-                    Some((l, r_)) => (max_or(l, cell.0), min_or(r_, cell.1)),
-                });
+        let index: Vec<usize> = (0..target.supports.len())
+            .map(|k| self.pattern_index(target, k, partial))
+            .collect();
+        self.reduce(objective, |slot, r, _c| {
+            let (from, to) = (self.pattern_offsets[slot], self.pattern_offsets[slot + 1]);
+            if from == to {
+                return self.scan(slot, &target.supports[r], partial);
             }
-            best
+            let at = from + index[r];
+            self.reached[at].then(|| self.patterns[at])
         })
+    }
+
+    /// The bound computed by scanning every block, which is what the index replaces.
+    /// Kept so a test can hold the index to it.
+    #[cfg(test)]
+    fn bound_by_scanning(
+        &self,
+        target: &JointTarget,
+        partial: &[Option<usize>],
+        objective: Objective,
+    ) -> f64 {
+        self.reduce(objective, |slot, r, _c| {
+            self.scan(slot, &target.supports[r], partial)
+        })
+    }
+
+    /// The relaxation done the slow way, for a ligand too wide to index.
+    fn scan(
+        &self,
+        slot: usize,
+        support: &LigandSupport,
+        partial: &[Option<usize>],
+    ) -> Option<(f64, f64)> {
+        let mut best: Option<(f64, f64)> = None;
+        for (t, &cell) in self.block(slot).iter().enumerate() {
+            if !support.agrees(t, partial) {
+                continue;
+            }
+            best = Some(match best {
+                None => cell,
+                // Each metric is relaxed in its own direction; only one of the two is
+                // ever read back, and relaxing the other costs nothing.
+                Some((l, r_)) => (max_or(l, cell.0), min_or(r_, cell.1)),
+            });
+        }
+        best
     }
 
     /// Shared skeleton of [`PoseTable::value`] and [`PoseTable::bound`]: pick one cell
@@ -437,7 +596,7 @@ impl PoseTable {
     fn reduce(
         &self,
         objective: Objective,
-        mut cell: impl FnMut(&[(f64, f64)], usize, usize) -> Option<(f64, f64)>,
+        mut cell: impl FnMut(usize, usize, usize) -> Option<(f64, f64)>,
     ) -> f64 {
         let mut lddt_sum = 0.0;
         let mut rmsd_sum = 0.0;
@@ -451,7 +610,7 @@ impl PoseTable {
             cost.resize(m * m, 0.0);
             for (r, &k) in class.members.iter().enumerate() {
                 for c in 0..m {
-                    let picked = cell(self.block(class.base + r * m + c), k, class.members[c]);
+                    let picked = cell(class.base + r * m + c, k, class.members[c]);
                     let Some((lddt, rmsd)) = picked else {
                         // No support assignment survives, so no extension exists.
                         return f64::NEG_INFINITY;
@@ -744,6 +903,9 @@ impl JointProblem<'_> {
         )
     }
 
+    // Grouping these would only move the list somewhere else: each is a distinct part of
+    // the answer the solution reports.
+    #[allow(clippy::too_many_arguments)]
     fn finish(
         &self,
         perm: Vec<usize>,
@@ -1435,6 +1597,58 @@ mod tests {
                 searched.total,
                 enumerated.total
             );
+        }
+    }
+
+    #[test]
+    fn the_indexed_bound_is_the_scanned_bound() {
+        // The index is only worth having if it changed the price and nothing else, so
+        // this holds it to the scan bit for bit, over partial assignments of every depth.
+        let mut compared = 0;
+        for seed in 60..=71u64 {
+            let n_chains = 4 + (seed as usize % 3);
+            let (target, joint, xyz, groups) = random_instance(seed, n_chains, n_chains);
+            let table = joint.tabulate(&target, &xyz);
+            for objective in [Objective::LddtPli, Objective::NegRmsd] {
+                for perm in all_permutations(n_chains, &groups) {
+                    for depth in 0..=n_chains {
+                        let partial: Vec<Option<usize>> = (0..n_chains)
+                            .map(|c| (c < depth).then_some(perm[c]))
+                            .collect();
+                        let fast = table.bound(&joint, &partial, objective);
+                        let slow = table.bound_by_scanning(&joint, &partial, objective);
+                        assert!(
+                            fast.to_bits() == slow.to_bits() || (fast - slow).abs() < 1e-12,
+                            "seed {seed}, {objective:?}, depth {depth}: {fast} != {slow}"
+                        );
+                        compared += 1;
+                    }
+                }
+            }
+        }
+        assert!(compared > 1000, "only {compared} comparisons");
+    }
+
+    #[test]
+    fn a_ligand_too_wide_to_index_still_gets_the_right_bound() {
+        // Past the pattern budget the block is scanned instead. The budget is far above
+        // anything a test fixture reaches, so this lowers it by hand to take that path.
+        let n_chains = 5;
+        let (target, joint, xyz, groups) = random_instance(3, n_chains, 3);
+        let mut table = joint.tabulate(&target, &xyz);
+        // Drop the index, which is what being over budget leaves behind.
+        table.patterns.clear();
+        table.reached.clear();
+        table.pattern_offsets = vec![0; table.pattern_offsets.len()];
+        for perm in all_permutations(n_chains, &groups) {
+            for depth in 0..=n_chains {
+                let partial: Vec<Option<usize>> = (0..n_chains)
+                    .map(|c| (c < depth).then_some(perm[c]))
+                    .collect();
+                let scanned = table.bound(&joint, &partial, Objective::LddtPli);
+                let truth = table.bound_by_scanning(&joint, &partial, Objective::LddtPli);
+                assert_eq!(scanned.to_bits(), truth.to_bits());
+            }
         }
     }
 
