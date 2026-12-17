@@ -194,6 +194,7 @@ dependencies = [
  "dockq-core",
  "numpy",
  "pyo3",
+ "rayon",
 ]
 
 [[package]]

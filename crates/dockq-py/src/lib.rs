@@ -143,6 +143,9 @@ impl PyStructure {
 #[pyclass]
 struct LigandScorer {
     target: dockq_core::ligand_metrics::ScoringTarget,
+    /// Set by `set_chains`, which is what turns the chain permutation from something the
+    /// caller fixes into something the scorer solves.
+    joint: Option<(dockq_core::joint::JointTarget, Vec<Vec<usize>>)>,
 }
 
 #[pymethods]
@@ -151,6 +154,7 @@ impl LigandScorer {
     fn new(reference: Vec<[f32; 3]>) -> Self {
         Self {
             target: dockq_core::ligand_metrics::ScoringTarget::new(reference),
+            joint: None,
         }
     }
 
@@ -224,6 +228,126 @@ impl LigandScorer {
             .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
         Ok((lddt.to_pyarray(py), rmsd.to_pyarray(py)))
     }
+
+    /// Tells the scorer which polymer chain owns each reference atom, and which chains
+    /// are interchangeable, so that `solve` can choose the chain correspondence instead
+    /// of taking it from the atom order.
+    ///
+    /// `chain_of` has one entry per reference atom: the chain's index, or
+    /// `4294967295` for an atom in no polymer chain. `groups` lists the sets of chain
+    /// indices whose members may be exchanged; a chain in no group is fixed. Call it
+    /// after every ligand is registered.
+    fn set_chains(&mut self, chain_of: Vec<u32>, groups: Vec<Vec<usize>>) -> PyResult<()> {
+        let joint = dockq_core::joint::JointTarget::compile(&self.target, &chain_of, &groups)
+            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        self.joint = Some((joint, groups));
+        Ok(())
+    }
+
+    /// The chains ligand `k`'s score reads. Nothing outside them can change it.
+    fn support(&self, k: usize) -> PyResult<Vec<usize>> {
+        let (joint, _) = self.joint.as_ref().ok_or_else(joint_missing)?;
+        Ok(joint.support(k).to_vec())
+    }
+
+    /// Scores every pose in `coords` over the chain permutation as well, by
+    /// branch-and-bound against the ligand term.
+    ///
+    /// The two metrics are optimised separately, as they are within a pose, so each comes
+    /// with the permutation that achieves it. Returns
+    /// `(lddt_pli, bisy_rmsd, lddt_perm, rmsd_perm, bounds)`, where `bounds` counts the
+    /// relaxations the search evaluated -- what it cost, against the `C!` scorings it
+    /// stands in for.
+    #[pyo3(signature = (coords, threads=1))]
+    #[allow(clippy::type_complexity)]
+    fn solve<'py>(
+        &self,
+        py: Python<'py>,
+        coords: PyReadonlyArrayDyn<'py, f32>,
+        threads: usize,
+    ) -> PyResult<(
+        Bound<'py, PyArray1<f64>>,
+        Bound<'py, PyArray1<f64>>,
+        Vec<Vec<usize>>,
+        Vec<Vec<usize>>,
+        u64,
+    )> {
+        use dockq_core::joint::{JointProblem, Objective};
+
+        let (joint, groups) = self.joint.as_ref().ok_or_else(joint_missing)?;
+        let view = coords.as_array();
+        let values = view
+            .as_slice()
+            .ok_or_else(|| pyo3::exceptions::PyTypeError::new_err("coords must be C-contiguous"))?;
+        let stride = self.target.n_atoms() * 3;
+        if stride == 0 || values.len() % stride != 0 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "coords is not a whole number of poses",
+            ));
+        }
+
+        let solve_one = |xyz: &[f32]| {
+            let table = joint.tabulate(&self.target, xyz);
+            // No DockQ edges: this path solves the ligand side against the chain
+            // permutation. The caller supplies interfaces through `dockq_core` when it
+            // wants the whole objective.
+            let problem = JointProblem {
+                target: joint,
+                table: &table,
+                objective: Objective::LddtPli,
+                lambda: 1.0,
+                edges: &[],
+                flat: &[],
+            };
+            let lddt = problem.solve(groups);
+            let rmsd = JointProblem {
+                objective: Objective::NegRmsd,
+                ..problem
+            }
+            .solve(groups);
+            (lddt, rmsd)
+        };
+
+        let solved: Vec<_> = py.allow_threads(|| {
+            let poses: Vec<&[f32]> = values.chunks_exact(stride).collect();
+            if threads <= 1 {
+                poses.iter().map(|xyz| solve_one(xyz)).collect()
+            } else {
+                use rayon::prelude::*;
+                let pool = rayon::ThreadPoolBuilder::new()
+                    .num_threads(threads)
+                    .build()
+                    .expect("thread pool");
+                pool.install(|| poses.par_iter().map(|xyz| solve_one(xyz)).collect())
+            }
+        });
+
+        let mut lddt = Vec::with_capacity(solved.len());
+        let mut rmsd = Vec::with_capacity(solved.len());
+        let mut lddt_perm = Vec::with_capacity(solved.len());
+        let mut rmsd_perm = Vec::with_capacity(solved.len());
+        let mut bounds = 0u64;
+        for (l, r) in solved {
+            lddt.push(l.ligand);
+            rmsd.push(-r.ligand);
+            bounds += l.bounds + r.bounds;
+            lddt_perm.push(l.perm);
+            rmsd_perm.push(r.perm);
+        }
+        Ok((
+            lddt.to_pyarray(py),
+            rmsd.to_pyarray(py),
+            lddt_perm,
+            rmsd_perm,
+            bounds,
+        ))
+    }
+}
+
+fn joint_missing() -> PyErr {
+    pyo3::exceptions::PyRuntimeError::new_err(
+        "call set_chains before solving for the chain permutation",
+    )
 }
 
 /// Every element-aware automorphism of one small molecule.
