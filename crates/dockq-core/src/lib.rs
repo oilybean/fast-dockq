@@ -5,6 +5,7 @@ pub mod chainmap;
 pub mod constants;
 pub mod contacts;
 pub mod error;
+pub mod joint;
 pub mod kabsch;
 pub mod ligand;
 pub mod ligand_metrics;

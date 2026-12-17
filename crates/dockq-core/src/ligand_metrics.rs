@@ -92,6 +92,18 @@ fn atom(xyz: &[f32], idx: u32) -> [f32; 3] {
     [xyz[o], xyz[o + 1], xyz[o + 2]]
 }
 
+/// The pose atom that plays reference atom `i` under a chain correspondence.
+///
+/// `None` is the identity, which is what a caller who has already fixed the
+/// correspondence by atom order wants.
+#[inline]
+fn played_by(map: Option<&[u32]>, i: u32) -> u32 {
+    match map {
+        Some(m) => m[i as usize],
+        None => i,
+    }
+}
+
 #[inline]
 fn to_f64(p: [f32; 3]) -> Vector3<f64> {
     Vector3::new(p[0] as f64, p[1] as f64, p[2] as f64)
@@ -115,6 +127,48 @@ impl ScoringTarget {
 
     pub fn n_ligands(&self) -> usize {
         self.ligands.len()
+    }
+
+    /// The binding-site and anchor atoms of ligand `k`, which are the only reference
+    /// atoms whose pose counterpart a polymer chain permutation can change.
+    pub fn site_and_anchors(&self, k: usize) -> impl Iterator<Item = u32> + '_ {
+        let lig = &self.ligands[k];
+        lig.site.iter().chain(lig.anchors.iter()).copied()
+    }
+
+    pub(crate) fn class_members(&self) -> &[Vec<usize>] {
+        &self.classes
+    }
+
+    pub(crate) fn lddt_defined(&self, k: usize) -> bool {
+        self.ligands[k].lddt_defined
+    }
+
+    /// The two metrics of reference ligand `r` measured against the pose copy `c` of the
+    /// same molecule, under one chain correspondence. This is the cell the joint solver
+    /// tabulates; [`ScoringTarget::score_pose_mapped`] is the same arithmetic with the
+    /// assignment over copies closed on top.
+    pub(crate) fn pair_under(
+        &self,
+        r: usize,
+        c: usize,
+        xyz: &[f32],
+        map: Option<&[u32]>,
+        buf: &mut Scratch,
+    ) -> (f64, f64) {
+        let lig = &self.ligands[r];
+        let transform = lig
+            .rmsd_defined
+            .then(|| self.binding_site_transform(lig, xyz, map));
+        self.ligand_pair_scores(
+            lig,
+            &self.ligands[c].atoms,
+            xyz,
+            transform.as_ref(),
+            true,
+            map,
+            buf,
+        )
     }
 
     /// Adds one ligand.
@@ -218,13 +272,22 @@ impl ScoringTarget {
 
     /// Superposes the pose binding site of one ligand onto the reference one, with the
     /// outlier-removal schedule of `peppr.bisyrmsd._superimpose_without_outliers`.
-    fn binding_site_transform(&self, lig: &Ligand, xyz: &[f32]) -> RigidTransform {
+    fn binding_site_transform(
+        &self,
+        lig: &Ligand,
+        xyz: &[f32],
+        map: Option<&[u32]>,
+    ) -> RigidTransform {
         let fixed: Vec<[f32; 3]> = lig
             .anchors
             .iter()
             .map(|&i| self.ref_xyz[i as usize])
             .collect();
-        let mobile: Vec<[f32; 3]> = lig.anchors.iter().map(|&i| atom(xyz, i)).collect();
+        let mobile: Vec<[f32; 3]> = lig
+            .anchors
+            .iter()
+            .map(|&i| atom(xyz, played_by(map, i)))
+            .collect();
         if !lig.iterative {
             return kabsch(&fixed, &mobile);
         }
@@ -268,6 +331,10 @@ impl ScoringTarget {
 
     /// Best lDDT-PLI and squared ligand deviation of reference ligand `lig` against the
     /// pose atoms `pose_atoms` of a copy of the same molecule, over the automorphisms.
+    // The reference ligand, the pose it is measured in, how it is superposed, which
+    // symmetries are open and where the scratch lives: each is a separate choice, and
+    // grouping them into a struct would only move the list.
+    #[allow(clippy::too_many_arguments)]
     fn ligand_pair_scores(
         &self,
         lig: &Ligand,
@@ -275,13 +342,15 @@ impl ScoringTarget {
         xyz: &[f32],
         transform: Option<&RigidTransform>,
         symmetry: bool,
+        map: Option<&[u32]>,
         buf: &mut Scratch,
     ) -> (f64, f64) {
         let l = lig.atoms.len();
         let s = lig.site.len();
 
         buf.site.clear();
-        buf.site.extend(lig.site.iter().map(|&i| atom(xyz, i)));
+        buf.site
+            .extend(lig.site.iter().map(|&i| atom(xyz, played_by(map, i))));
         buf.moved.clear();
         if let Some(t) = transform {
             buf.moved
@@ -376,6 +445,22 @@ impl ScoringTarget {
     /// and over the assignment of interchangeable copies; without it, every ligand is
     /// scored against itself in the given atom order.
     pub fn score_pose(&self, xyz: &[f32], symmetry: bool, buf: &mut Scratch) -> (f64, f64) {
+        self.score_pose_mapped(xyz, None, symmetry, buf)
+    }
+
+    /// As [`ScoringTarget::score_pose`], under a chain correspondence.
+    ///
+    /// `map` sends each reference atom to the pose atom that plays it. It is read only
+    /// for binding-site and anchor atoms, which are the only place a polymer chain
+    /// permutation can reach: the ligand copies are matched by the assignment instead.
+    /// Passing `None` is the identity.
+    pub fn score_pose_mapped(
+        &self,
+        xyz: &[f32],
+        map: Option<&[u32]>,
+        symmetry: bool,
+        buf: &mut Scratch,
+    ) -> (f64, f64) {
         let mut lddt_sum = 0.0;
         let mut lddt_count = 0usize;
         let mut rmsd_sum = 0.0;
@@ -390,7 +475,7 @@ impl ScoringTarget {
                 let lig = &self.ligands[k];
                 let transform = lig
                     .rmsd_defined
-                    .then(|| self.binding_site_transform(lig, xyz));
+                    .then(|| self.binding_site_transform(lig, xyz, map));
                 for (c, &kp) in class.iter().enumerate() {
                     if !symmetry && r != c {
                         continue;
@@ -401,6 +486,7 @@ impl ScoringTarget {
                         xyz,
                         transform.as_ref(),
                         symmetry,
+                        map,
                         buf,
                     );
                     // Negated so both tables are minimised. An undefined lDDT row is
@@ -488,7 +574,7 @@ fn thread_local_scratch<T>(f: impl FnOnce(&mut Scratch) -> T) -> T {
 
 /// Minimum-cost perfect assignment on an `m x m` matrix, by dynamic programming over
 /// subsets of columns. Exact, and `O(m^2 2^m)`, which is why [`MAX_COPIES`] exists.
-fn assign_min(cost: &[f64], m: usize, dp: &mut Vec<f64>) -> f64 {
+pub(crate) fn assign_min(cost: &[f64], m: usize, dp: &mut Vec<f64>) -> f64 {
     if m == 1 {
         return cost[0];
     }
