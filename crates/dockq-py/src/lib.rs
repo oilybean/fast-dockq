@@ -241,7 +241,8 @@ impl LigandScorer {
     /// `groups` and `ligands`.
     #[staticmethod]
     #[pyo3(signature = (path, site_cutoff=4.0, min_anchor_residues=3,
-                        drop_solvent=true, drop_monoatomic=true))]
+                        drop_solvent=true, drop_monoatomic=true, auth_chains=true))]
+    #[allow(clippy::too_many_arguments)]
     fn from_file<'py>(
         py: Python<'py>,
         path: &str,
@@ -249,12 +250,16 @@ impl LigandScorer {
         min_anchor_residues: usize,
         drop_solvent: bool,
         drop_monoatomic: bool,
+        auth_chains: bool,
     ) -> PyResult<(Self, Bound<'py, PyDict>)> {
         use dockq_core::ligand_compile::{compile_ligand_target, CompileOptions};
 
         let mut options = ParseOptions::new();
         // Without this the parser keeps no ligand at all.
         options.parse_hetatms = true;
+        // Which column names the chains. biotite's `use_author_fields` is the same
+        // choice, and two compilers can only be compared when they made it the same way.
+        options.auth_chains = auth_chains;
         let structure = load_structure(path, &options)
             .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
         let compiled = compile_ligand_target(
