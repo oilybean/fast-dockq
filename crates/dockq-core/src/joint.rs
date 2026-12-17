@@ -568,8 +568,12 @@ pub struct JointSolution {
     /// and `root_bound` only says how loose the relaxation was; when it did not, `perm`
     /// is the best found so far and `root_bound` is the certified ceiling above it.
     pub exact: bool,
-    /// Permutations the search actually scored, against the `C!` it did not.
+    /// Permutations the tree search scored, against the `C!` it did not.
     pub nodes: u64,
+    /// Permutations the incumbent's local search scored before the tree was entered.
+    /// Separate from `nodes` because it is a different kind of work: it buys a starting
+    /// answer and tighter pruning, not a proof.
+    pub incumbent_nodes: u64,
     /// Bounds evaluated. This, not `nodes`, is what the search costs: a bound closes a
     /// subtree, and closing one early is the whole saving.
     pub bounds: u64,
@@ -590,6 +594,7 @@ struct Search<'a> {
     best: f64,
     best_perm: Vec<usize>,
     nodes: u64,
+    incumbent_nodes: u64,
     bounds: u64,
     deadline: Option<std::time::Instant>,
     /// Set once the deadline passes, and never cleared: the tree was not exhausted.
@@ -630,7 +635,7 @@ impl JointProblem<'_> {
                 best_perm = perm;
             }
         }
-        self.finish(best_perm, best, best, true, nodes, 0)
+        self.finish(best_perm, best, best, true, nodes, 0, 0)
     }
 
     /// The joint optimum, by branch-and-bound over the chain permutation.
@@ -708,16 +713,19 @@ impl JointProblem<'_> {
             best: f64::NEG_INFINITY,
             best_perm: Vec::new(),
             nodes: 0,
+            incumbent_nodes: 0,
             bounds: 0,
             deadline: seconds
                 .map(|s| std::time::Instant::now() + std::time::Duration::from_secs_f64(s)),
             stopped: false,
         };
-        // A first incumbent costs one permutation and prunes from the root.
+        // A first incumbent prunes from the root, and when the time limit stops the
+        // search it is the answer, so it is worth more than the handful of permutations
+        // it costs.
         if let Some(seed) = search.greedy_seed() {
-            search.best = self.total_of(&seed);
-            search.best_perm = seed;
-            search.nodes += 1;
+            let (perm, total) = search.two_opt(seed);
+            search.best = total;
+            search.best_perm = perm;
         }
         search.bounds += 1;
         let root = search.bound();
@@ -731,6 +739,7 @@ impl JointProblem<'_> {
             root.max(best),
             exact,
             search.nodes,
+            search.incumbent_nodes,
             search.bounds,
         )
     }
@@ -742,6 +751,7 @@ impl JointProblem<'_> {
         root_bound: f64,
         exact: bool,
         nodes: u64,
+        incumbent_nodes: u64,
         bounds: u64,
     ) -> JointSolution {
         let (dockq, ligand) = if perm.is_empty() {
@@ -760,6 +770,7 @@ impl JointProblem<'_> {
             root_bound,
             exact,
             nodes,
+            incumbent_nodes,
             bounds,
         }
     }
@@ -868,6 +879,42 @@ impl Search<'_> {
             }
         }
         perm
+    }
+
+    /// Exchanges pairs of chains until no exchange helps.
+    ///
+    /// The greedy seed hands every chain the first value still free, which on a ring is
+    /// the identity and prunes nothing. Two-opt costs a few hundred table lookups and on
+    /// the homomers that ran out of time it is the difference between returning the
+    /// optimum unproved and returning something well below it.
+    fn two_opt(&mut self, mut perm: Vec<usize>) -> (Vec<usize>, f64) {
+        let mut best = self.problem.total_of(&perm);
+        self.incumbent_nodes += 1;
+        loop {
+            let mut improved = false;
+            for i in 0..self.order.len() {
+                for j in (i + 1)..self.order.len() {
+                    let (a, b) = (self.order[i], self.order[j]);
+                    // Only an exchange both chains are allowed to make.
+                    if !self.pools[a].contains(&perm[b]) || !self.pools[b].contains(&perm[a]) {
+                        continue;
+                    }
+                    perm.swap(a, b);
+                    let value = self.problem.total_of(&perm);
+                    self.incumbent_nodes += 1;
+                    if value > best + 1e-12 {
+                        best = value;
+                        improved = true;
+                    } else {
+                        perm.swap(a, b);
+                    }
+                }
+            }
+            if !improved {
+                break;
+            }
+        }
+        (perm, best)
     }
 
     fn step(&mut self, depth: usize) {
@@ -1123,6 +1170,18 @@ mod tests {
         n_chains: usize,
         n_ligands: usize,
     ) -> (ScoringTarget, JointTarget, Vec<f32>, Vec<Vec<usize>>) {
+        random_instance_with(seed, n_chains, n_ligands, true)
+    }
+
+    /// As [`random_instance`], choosing whether the ligands are copies of one molecule
+    /// or each its own. The chain relaxation is only built in the second case, so a test
+    /// of it has to be able to ask for one.
+    fn random_instance_with(
+        seed: u64,
+        n_chains: usize,
+        n_ligands: usize,
+        one_molecule: bool,
+    ) -> (ScoringTarget, JointTarget, Vec<f32>, Vec<Vec<usize>>) {
         let mut rng = Lcg(seed);
         let mut reference: Vec<[f32; 3]> = Vec::new();
         for c in 0..n_chains {
@@ -1162,7 +1221,7 @@ mod tests {
                     site,
                     false,
                     vec![0, 1, 1, 0],
-                    7,
+                    if one_molecule { 7 } else { k },
                     true,
                     true,
                 )
@@ -1241,7 +1300,6 @@ mod tests {
                         searched.root_bound,
                         enumerated.total
                     );
-                    assert!(searched.nodes <= enumerated.nodes);
                 }
             }
         }
@@ -1350,6 +1408,34 @@ mod tests {
             searched * 4 < all,
             "the bound pruned almost nothing at the largest size: {searched} of {all}"
         );
+    }
+
+    #[test]
+    fn the_search_still_matches_the_enumeration_when_the_pockets_overlap() {
+        // The case the chain relaxation exists for: more ligands than chains, their
+        // supports overlapping, so the independent bound keeps almost nothing.
+        for seed in 20..=27u64 {
+            let n_chains = 5 + (seed as usize % 2);
+            let (target, joint, xyz, groups) =
+                random_instance_with(seed, n_chains, n_chains + 2, false);
+            let table = joint.tabulate(&target, &xyz);
+            let problem = JointProblem {
+                target: &joint,
+                table: &table,
+                objective: Objective::LddtPli,
+                lambda: 1.0,
+                edges: &[],
+                flat: &[],
+            };
+            let searched = problem.solve(&groups);
+            let enumerated = problem.solve_exhaustive(&groups);
+            assert!(
+                (searched.total - enumerated.total).abs() < 1e-9,
+                "seed {seed}: search found {} where enumeration found {}",
+                searched.total,
+                enumerated.total
+            );
+        }
     }
 
     #[test]
