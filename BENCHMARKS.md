@@ -340,3 +340,41 @@ The three-decimal CLI text comparison against the upstream fixtures differs on o
 | `6qwn` mmCIF.gz `--capri_peptide` | `AF:BG` | 1 | `1.57e-06` |
 
 </details>
+
+## Ligand scoring: how often the matching decides the score
+
+lDDT-PLI and BiSyRMSD are defined over a choice: which polymer chain corresponds to
+which, which copy of an interchangeable ligand is which, and which automorphism of the
+ligand is used. Existing tools pick that choice heuristically. `LigandScorer.solve`
+optimises over all three jointly and certifies the optimum.
+
+The question that decides whether the joint search is worth having is how often the
+heuristic lands somewhere else. Measured on PoseBusters: 283 of the 308 entries -- every
+one that could be prepared -- with 8 Boltz-2 poses each, 2264 poses, against peppr
+0.13.1's default matching. Two symmetry conventions, run separately, because the larger
+group both admits more mappings and gives the search more to find.
+
+| | heuristic below optimum | above | top-1 changed | success flipped | worst gap |
+|---|---|---|---|---|---|
+| **element labels (OpenStructure)** | | | | | |
+| lDDT-PLI | 697/2264 (30.8%) | 0 | 42/283 (14.8%) | 63 | 0.872 |
+| BiSyRMSD | 786/2264 (34.7%) | 0 | 40/283 (14.1%) | 38 | 31.5 A |
+| **peppr labels (+bond order, chirality)** | | | | | |
+| lDDT-PLI | 496/2264 (21.9%) | 9 | 34/283 (12.0%) | 56 | 0.872 |
+| BiSyRMSD | 598/2264 (26.4%) | 10 | 33/283 (11.7%) | 42 | 31.5 A |
+
+"top-1 changed" is the fraction of entries where the heuristic ranks a different pose
+first among the eight -- the number that matters if the scores are used to choose a
+model. "Success flipped" counts poses that cross lDDT-PLI 0.8 or RMSD 2 A. The optimum
+was proved on every entry.
+
+The search is validated rather than assumed. Compiled over peppr's own symmetry group,
+the solver agrees with peppr's exhaustive `INDIVIDUAL` matching on all 265 entries cheap
+enough to enumerate. Under the element group it differs on 31 of 255, every one of them
+the solver scoring higher -- a larger group, not a better search.
+
+One known discrepancy: on 3 entries (10 of 2264 poses) peppr's heuristic edges above the
+optimum under peppr's own group, where peppr's own exhaustive matching does not, so its
+heuristic reaches a mapping its enumeration misses. The gaps are small -- 0.0016 and
+0.117 lDDT-PLI on the two that could be cross-checked -- and run both ways within one
+entry.

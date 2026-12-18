@@ -209,7 +209,13 @@ impl LigandScorer {
     ///
     /// With `symmetry` both metrics are optimised exactly over each ligand's automorphisms
     /// and over the assignment of interchangeable copies. Polymer chains are taken as
-    /// given. A metric that is undefined for a pose comes back as NaN.
+    /// given: the reference atom order IS the chain correspondence. A metric that is
+    /// undefined for a pose comes back as NaN.
+    ///
+    /// That fixed correspondence is the wrong one whenever a predictor puts a ligand on
+    /// the twin of the chain that holds it in the reference -- a homodimer then scores
+    /// against an empty site, lDDT-PLI 0 where the answer is 0.96. If `set_chains` has
+    /// named chains that may be exchanged, this warns, and `solve` is what you want.
     #[pyo3(signature = (coords, symmetry=true, threads=1))]
     #[allow(clippy::type_complexity)]
     fn score<'py>(
@@ -219,6 +225,16 @@ impl LigandScorer {
         symmetry: bool,
         threads: usize,
     ) -> PyResult<(Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>)> {
+        if let Some((_, groups)) = &self.joint {
+            if groups.iter().any(|g| g.len() > 1) {
+                pyo3::PyErr::warn(
+                    py,
+                    &py.get_type::<pyo3::exceptions::PyUserWarning>(),
+                    c"chains were set as interchangeable, but score() holds them at the reference order; call solve() for the joint optimum",
+                    1,
+                )?;
+            }
+        }
         let view = coords.as_array();
         let values = view
             .as_slice()

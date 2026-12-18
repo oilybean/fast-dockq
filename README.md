@@ -178,6 +178,44 @@ print(result["certified_capri_class"])
 
 Use `DOCKQ_PROFILE=1` before a CLI command to report phase timings. [Search performance and implementation](https://github.com/oilybean/fast-dockq/blob/main/FIXES.md#finding-the-best-mapping-with-branch-and-bound)
 
+## Ligand scoring
+
+`LigandScorer` computes lDDT-PLI and BiSyRMSD for many poses of one reference, and
+chooses the matching those metrics are defined over rather than guessing it. The whole
+target -- which atoms are a ligand, its binding site, its superposition anchors, which
+ligands are copies of one molecule, their automorphisms, and which polymer chains are
+interchangeable -- is compiled once from the reference file, with no Python chemistry
+library involved.
+
+```python
+import numpy as np
+from fast_dockq import LigandScorer
+
+scorer, info = LigandScorer.from_file("reference.cif")
+
+# poses: [n_poses, n_atoms, 3] float32, in info["coords"] atom order
+lddt_pli, bisy_rmsd, chains, copies, nodes, proved = scorer.solve(poses, threads=8)
+```
+
+`solve` optimises jointly over the chain permutation, the assignment of interchangeable
+ligand copies and each ligand's automorphisms, and returns the mapping it chose along
+with `proved`, which says whether the optimum was certified rather than merely the best
+found within the budget. Pass `time_limit` to bound the search.
+
+`score` is the cheaper path and is **not** the same answer: it holds the polymer chains
+at the reference atom order. That is the wrong correspondence whenever a predictor puts
+a ligand on the twin of the chain that holds it in the reference -- a homodimer then
+scores against an empty site, lDDT-PLI 0 where the answer is 0.96. Use `score` only when
+no chain is interchangeable, or when a fixed mapping is what you are after; it warns if
+`set_chains` has said otherwise.
+
+To drive the scorer from a target compiled elsewhere, build it atom by atom with
+`LigandScorer(reference)`, `add_ligand(...)` and `set_chains(...)`; `ligand_automorphisms`
+enumerates a ligand's symmetry from its bonds and element labels.
+
+How often the matching changes the score, measured on PoseBusters:
+[Benchmarks](https://github.com/oilybean/fast-dockq/blob/main/BENCHMARKS.md#ligand-scoring-how-often-the-matching-decides-the-score)
+
 ## Development and verification
 
 The workspace has three crates.
@@ -198,6 +236,7 @@ python -m pip install --force-reinstall .
 
 python scripts/verify_parity.py
 python scripts/verify_python_api.py
+python scripts/verify_ligand_api.py
 bash scripts/verify_parity.sh --float32-compat
 ```
 
