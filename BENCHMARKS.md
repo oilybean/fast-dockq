@@ -365,16 +365,45 @@ group both admits more mappings and gives the search more to find.
 
 "top-1 changed" is the fraction of entries where the heuristic ranks a different pose
 first among the eight -- the number that matters if the scores are used to choose a
-model. "Success flipped" counts poses that cross lDDT-PLI 0.8 or RMSD 2 A. The optimum
-was proved on every entry.
+model. "Success flipped" counts poses that cross lDDT-PLI 0.8 or RMSD 2 A. Under element
+labels the optimum was proved on every entry. Under peppr labels it was not; the
+correction below says why, and why the two halves of the table are not the same kind of
+number.
 
 The search is validated rather than assumed. Compiled over peppr's own symmetry group,
 the solver agrees with peppr's exhaustive `INDIVIDUAL` matching on all 265 entries cheap
 enough to enumerate. Under the element group it differs on 31 of 255, every one of them
 the solver scoring higher -- a larger group, not a better search.
 
-One known discrepancy: on 3 entries (10 of 2264 poses) peppr's heuristic edges above the
-optimum under peppr's own group, where peppr's own exhaustive matching does not, so its
-heuristic reaches a mapping its enumeration misses. The gaps are small -- 0.0016 and
-0.117 lDDT-PLI on the two that could be cross-checked -- and run both ways within one
-entry.
+**Correction to the peppr-label rows.** These were first published with a small caveat:
+3 entries where peppr's heuristic edged above the optimum, blamed on peppr's heuristic
+reaching a mapping its own enumeration misses. That diagnosis was wrong, and scoring a
+second predictor's poses made the effect large enough to chase down -- on one entry peppr
+scored a pose 3.4 A better than an optimum reported as proved.
+
+The solver is not at fault. Permuting a pose's chains before it is handed over leaves the
+score unchanged, so those permutations are searched. The group is at fault. Compiling
+with peppr labels takes the reference ligand's mappings onto *itself* and reuses them for
+every pose, while peppr maps the reference onto *each pose*; RDKit reads stereochemistry
+off the 3D conformer, so the two sets differ. On that entry two copies of one ligand --
+the same molecule -- gave 2 and 1 self-mappings, where an independent `networkx` count on
+the element-labelled bond graph gives 8 and 8, and the mapping peppr used against a pose
+lay outside the self-mapping set entirely. A different set, not a smaller one.
+
+So the peppr-label rows compare two conventions, not two searches, and they bound the
+gap in no reliable direction. Every "heuristic above optimum" case in every run sits on
+that path. The element-label rows, which carry the claims above, are unaffected: they
+label by element alone, never look at the conformer, and the independent count agrees
+with them atom for atom.
+
+The same measurement on a second predictor, Chai-1 0.6.1, over the same 283 entries and
+8 poses each, scored against the same reference under element labels:
+
+| | heuristic below optimum | above | top-1 changed | success flipped | worst gap |
+|---|---|---|---|---|---|
+| lDDT-PLI | 1010/2264 (44.6%) | 0 | 63/283 (22.3%) | 93 | 0.824 |
+| BiSyRMSD | 1146/2264 (50.6%) | 0 | 66/283 (23.3%) | 62 | 86.7 A |
+
+Half the poses, against Boltz-2's third. How much the matching decides is a property of
+the poses, not a constant -- but across 4528 poses from two predictors the heuristic is
+never above the optimum.

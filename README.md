@@ -202,6 +202,14 @@ ligand copies and each ligand's automorphisms, and returns the mapping it chose 
 with `proved`, which says whether the optimum was certified rather than merely the best
 found within the budget. Pass `time_limit` to bound the search.
 
+`proved` certifies the optimum over the symmetry you handed in, which is as good as the
+automorphisms you passed. If those came from matching a reference ligand against itself,
+they are a group, and a tool that instead matches the reference against each pose -- as
+peppr does, reading stereochemistry off the conformer -- can use a correspondence that is
+not in it. The certificate is then still honest about the search and still says nothing
+about that tool's answer. Element-labelled automorphisms do not have this problem,
+because they do not depend on coordinates at all.
+
 `score` is the cheaper path and is **not** the same answer: it holds the polymer chains
 at the reference atom order. That is the wrong correspondence whenever a predictor puts
 a ligand on the twin of the chain that holds it in the reference -- a homodimer then
