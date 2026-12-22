@@ -401,9 +401,15 @@ The same measurement on a second predictor, Chai-1 0.6.1, over the same 283 entr
 
 | | heuristic below optimum | above | top-1 changed | success flipped | worst gap |
 |---|---|---|---|---|---|
-| lDDT-PLI | 1010/2264 (44.6%) | 0 | 63/283 (22.3%) | 93 | 0.824 |
-| BiSyRMSD | 1146/2264 (50.6%) | 0 | 66/283 (23.3%) | 62 | 86.7 A |
+| lDDT-PLI | 996/2264 (44.0%) | 0 | 66/283 (23.3%) | 98 | 0.825 |
+| BiSyRMSD | 1118/2264 (49.4%) | 0 | 66/283 (23.3%) | 70 | 35.7 A |
 
 Half the poses, against Boltz-2's third. How much the matching decides is a property of
 the poses, not a constant -- but across 4528 poses from two predictors the heuristic is
 never above the optimum.
+
+Where the mapping count allows it, the same poses were also scored by peppr's own
+exhaustive matching, its heuristic turned off and its own group searched to completion.
+Under element labels that search is never above the optimum either -- 0 poses on either
+predictor -- and below it on 227 of Boltz-2's and 369 of Chai-1's, by up to 0.40
+lDDT-PLI. Exhausting a different group does not reach the same answer.
